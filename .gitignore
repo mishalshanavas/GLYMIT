@@ -1,0 +1,17 @@
+.gradle/
+.kotlin/
+.idea/
+local.properties
+**/build/
+*.iml
+*.jks
+*.keystore
+*.p12
+*.pem
+
+*.apk
+*.idsig
+GLYMIT-source.zip
+GlyphCodex-source.zip
+app/libs/*.aar
+.release.*/
