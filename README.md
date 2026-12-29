@@ -1,60 +1,96 @@
-# GLYMIT
+<p align="center">
+  <img src="assets/glymit.gif" alt="As the Codex allowance on the laptop drops from 75% to 0%, the upper-left Glyph strip on a face-down Nothing Phone (2a) shrinks from 18 lit segments to none." width="100%">
+</p>
 
-An independent Android app for Nothing Phone (2a), (2a) Plus, (3a) and (3a) Pro. The rear C strip shows **the share of the selected Codex allowance remaining by default**. The front screen shows the percentage and time until reset. There is no PC companion, Termux installation or hosted relay.
+<h1 align="center">GLYMIT</h1>
 
-## Version 0.7.1
+<p align="center">
+  <a href="https://github.com/mishalshanavas/GLYMIT/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mishalshanavas/GLYMIT?label=release&amp;color=da4141"></a>
+  <a href="#supported-phones"><img alt="Android 14 and up" src="https://img.shields.io/badge/Android-14%2B-303036"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-303036"></a>
+</p>
 
-1. Install `GLYMIT.apk` on a compatible Nothing phone. This build targets Android 16 and supports the keyless Glyph interface on recent firmware. Keep your existing installation when upgrading. Turn on Glyph Interface in Nothing settings.
-2. Swipe between **Daily**, **Weekly**, and **Accounts**, or tap a bottom tab. Daily uses a 24-hour limit if supplied, otherwise the short rolling window shown on screen. A five-hour percentage is never a sum for the calendar day. Weekly shows the seven-day limit. When a window is missing its page has no percentage and the corresponding lights stay off.
-3. Read the [privacy notice](PRIVACY.md). Choose **Accounts → Sign in**. Enter only the code from your own phone on OpenAI’s device page. Return after approving. You may need to enable device-code sign-in in ChatGPT security settings. The app blocks screenshots on account and login pages. The usage dashboard can be captured.
-4. Choose **Low**, **Medium** or **High** in **Accounts → Brightness**. The app uses 803, 2000 and 4000 on the SDK scale. Medium is the default. Phone-wide brightness stays unchanged. At 0% all LEDs are off. With remaining selected, an exhausted allowance is dark too.
-5. Pick a usage tab and compare it with ChatGPT Settings → Usage. Tap the reset countdown to switch to local date and time. Selecting **Accounts → Refresh** updates on demand. The app checks every minute while active. Stale readings stop driving the lights after two minutes or at reset.
+<p align="center">
+  <strong><a href="https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk">Download APK</a></strong>
+  &nbsp;·&nbsp; <a href="#getting-started">Getting started</a>
+  &nbsp;·&nbsp; <a href="#build-from-source">Build from source</a>
+  &nbsp;·&nbsp; <a href="docs/PRIVACY.md">Privacy</a>
+  &nbsp;·&nbsp; <a href="docs/ROADMAP.md">Roadmap</a>
+</p>
 
-## Accounts controls
+**Flip your phone to see how much Codex usage you have left.** GLYMIT is an open-source Android app that turns the rear Glyph strip on a Nothing Phone into a meter for your short-term or weekly allowance.
 
-- Show remaining applies to the screen and rear strip. Disable it to display usage instead. The short tab takes its name from the actual window, such as 5h. Accounts lists both available windows with remaining percentages and reset times.
-- Closest to limit makes the Glyph follow the fresh window with least remaining quota. Manual tabs still let you inspect each window.
-- Battery saver stops keeping the CPU awake for new flips after 30 seconds locked. Lift a face-down phone to finish its display. Pocket protection requires a nearly level phone for 1.2 seconds. This filters many accidental flips but cannot identify every pocket.
-- Enable 80% and 95% alerts to get notifications when a new reading crosses a chosen usage threshold. An active bar pulses three times on the next face-down display within two minutes. Reset notifications require a later reset timestamp after the previous reset passes. Allow Android notifications for alerts.
-- Seven-day history shows the highest usage observed across the two allowances for each local day. Recording starts at the next successful refresh. Missing days show a dash. Turning it off or signing out erases the chart.
+With **75% left**, the Phone (2a) lights up **18 of 24 segments** on the upper-left arc. The bar shrinks as you use Codex and goes dark when you reach your limit. GLYMIT checks your allowance directly from the phone, even with your laptop closed.
 
-## Background monitoring
+## Supported phones
 
-Monitoring starts when you open the app with a connected account. Select Daily or Weekly, then press Home, switch apps, or lock the phone. The last selected usage window stays active. Place the phone face down for half a second to see the bar. Lifting clears the lights. Zero, missing, expired and stale readings leave the strip off.
+| Nothing Phone | Glyph segments |
+| --- | ---: |
+| (2a) and (2a) Plus | 24 |
+| (3a) and (3a) Pro | 20 |
 
-Use **Accounts → Add Quick Settings tile** and accept Android’s prompt, or add **GLYMIT** in Quick Settings → Edit. Tap the tile to turn monitoring off or on. You can also use **Accounts → Glyph monitoring**. The setting survives reopening the app. If Android needs a visible app to start the service, the tile opens GLYMIT. If you allow notifications, the service notification also includes a Stop button. The app never needs permission to read other apps’ notifications.
+The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16, which supports keyless Glyph access on recent Nothing firmware. Android 14 and 15 may require an authorized Nothing SDK key.
 
-The service checks Codex once a minute during normal operation. If rate limited, it pauses automatic and manual checks. If session renewal is rejected, monitoring stops. Open Accounts and sign in again to resume. It can keep running after dismissing the app from Recents. Android may interrupt it for battery or network reasons. After reboot or force-stop, open the app again or tap the tile. There is no boot receiver.
+## Getting started
 
-Android controls screen timeout and locking. On the test Phone (2a), the motion sensors cannot wake the CPU. The service renews a time-limited CPU wake lock while the screen is off and the selected window has fresh, positive usage. At zero or when readings expire, the service releases that lock. Android may delay the next refresh during sleep. This can use significant battery over long periods. Switch monitoring off when you don’t need it. The app has no device-admin or forced-lock feature.
+1. Turn on **Glyph Interface** in your phone settings and install [GLYMIT.apk](https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk). You can find the checksum alongside the APK on the [release page](https://github.com/mishalshanavas/GLYMIT/releases/latest).
+2. Open **Accounts → Sign in**. Follow the link to OpenAI in your browser, enter the code shown on your phone and return to GLYMIT. You may need to enable device-code sign-in in ChatGPT’s security settings.
+3. Swipe to your short window or **Weekly**. Leave the app or lock your phone, then set it face down for half a second. Lift it to clear the lights.
 
-## Compatibility and account access
+> [!IMPORTANT]
+> Device sign-in grants a Codex session with broader permissions than viewing usage. Only approve a code you requested on a build you trust. GLYMIT uses the session to read usage and renew credentials. Read the [privacy notice](docs/PRIVACY.md) before signing in.
 
-- Uses [Nothing's Glyph SDK](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit) 2.0, downloaded from Nothing into `app/libs`. The manifest keeps NothingKey metadata with an empty default. Nothing documents keyless access starting with Android 16 for apps targeting that version. Android 14 and 15 may require an authorized key supplied at build time with `-PnothingKey=...`. Only Phone (2a) has been used for hardware testing.
-- [OpenAI's Codex device sign-in](https://learn.chatgpt.com/docs/auth?surface=cli) grants a Codex session with broader permissions than viewing usage. Only approve this if you trust this build. The app uses the session for usage and token refresh only. It never reads conversations or starts tasks. Session data is encrypted with an Android Keystore key, stored outside backup, and removed by **Accounts → Sign out**. Local sign-out does not revoke other sessions.
-- The standalone Kotlin client follows the [device login](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/login/src/device_code_auth.rs) and [usage requests](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/backend-client/src/client/rate_limit_resets.rs) of OpenAI's open-source Codex client. These are internal interfaces. Third-party access is unverified and can change or be refused. Usage is read from the primary and secondary account windows, excluding add-on buckets. No API key, usage scraping, or estimated percentage is used.
+## Make it yours
 
-## Build and verify
+Everything below is in **Accounts**. The app remembers your last usage tab when you visit settings.
 
-Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Set ANDROID_HOME or put sdk.dir in local.properties. Run from the project root. Fetch the pinned Nothing SDK before building. The [MIT license](LICENSE) covers GLYMIT source code. The SDK comes separately from Nothing.
+| Setting | What it does |
+| --- | --- |
+| **Show remaining** | Switch between remaining and used percentages on both the screen and the strip. |
+| **Closest to limit** | Let the strip follow the window with the least remaining allowance. You can still swipe between both tabs. |
+| **Brightness** | Choose Low, Medium or High for the strip. |
+| **Alerts** | Get notified at 80% or 95% used, or when a reset is confirmed. A threshold crossing can pulse the strip three times. |
+| **Seven-day history** | See the highest usage recorded each day across both windows. Turn it off to erase the chart. |
+| **Pocket protection** | Require the phone to lie nearly flat for 1.2 seconds before the lights come on. |
+| **Battery saver** | Let the CPU sleep after 30 seconds locked. A new flip may wait until the phone wakes. |
+
+Tap the reset countdown on either usage tab to see the local date and time. The short tab follows the actual window your account reports, such as **5h** or **Daily**.
+
+### When the strip stays dark
+
+The strip switches off when a reading is missing, reaches its reset time or is two minutes old. It also stays dark at **zero usage**, even when the screen shows 100% remaining, and at **zero remaining** in the default mode.
+
+GLYMIT checks usage once a minute while open or monitoring. On phones with sensors that can’t wake the CPU, locked monitoring can use extra battery. Use **Accounts → Glyph monitoring** or the **GLYMIT** Quick Settings tile to pause it. After a reboot or force-stop, open GLYMIT or tap the tile to resume.
+
+## How it works
+
+GLYMIT is a native Kotlin app built with Jetpack Compose and [Nothing’s Glyph SDK](https://github.com/Nothing-Developer-Programme/Glyph-Developer-Kit). Your phone talks directly to OpenAI. There’s no companion app or relay server.
+
+The client follows the open-source Codex [device login](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/login/src/device_code_auth.rs) and [usage requests](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/backend-client/src/client/rate_limit_resets.rs). These internal interfaces can change or reject third-party access. GLYMIT uses the percentages returned for your primary and secondary account limits.
+
+Android Keystore protects the local session. **Accounts → Sign out** removes it from your phone and clears usage history and alert records. Other sessions stay signed in.
+
+## Build from source
+
+Install **JDK 17**, **Android SDK Platform 36** and **Build Tools 35.0.0**. Set `ANDROID_HOME` or put `sdk.dir` in `local.properties`.
 
 ```sh
-scripts/fetch-glyph-sdk.sh
+git clone https://github.com/mishalshanavas/GLYMIT.git
+cd GLYMIT
+./scripts/fetch-glyph-sdk.sh
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-The test APK is at `app/build/outputs/apk/debug/app-debug.apk`. For distribution build and sign a release with a private signing key. Keep that key to install future upgrades over your existing APK.
+The fetch script downloads Glyph SDK 2.0 from Nothing and verifies its SHA-256 checksum. The debug APK lands in `app/build/outputs/apk/debug/app-debug.apk`. If your firmware requires a Glyph key, pass `-PnothingKey=...` to Gradle.
 
-Unit tests cover fixture-based login, token refresh, quota parsing and expiry, sensor timing, monitoring state, refresh timing, brightness presets, and the SDK's channel frames. A real phone is required to verify registration, competing system effects, LED orientation, screen-off behavior, and live sign-in. Check with a real account that locking while face down maintains the lights and lifting clears them. Confirm switching apps keeps monitoring active, the tile turns it off and on, and app updates preserve sign-in and preferences. Use the unit tests for exact segment counts across both strip sizes.
+For a signed build, run `./scripts/release.sh` with `ANDROID_HOME` set. The script reads `signing.p12` and `password` from `GLYPH_SIGNING_DIR` or `~/.android/glyphcodex/` and writes the verified APK to `dist/GLYMIT.apk`.
 
-Before distributing publicly, verify support for third-party use of the sign-in and usage interfaces, review Android foreground-service and battery requirements, and publish a privacy notice with the distributor’s contact details. No store submission is part of this build.
+## Contributing
 
-### Rebuild the signed APK
+Found a bug or have an idea? [Open an issue](https://github.com/mishalshanavas/GLYMIT/issues/new) or send a pull request. For Glyph issues, include your phone model, Nothing OS version and what happens when you flip the phone. Keep sign-in codes and account details private.
 
-Run `scripts/release.sh` with Python 3, JDK 17, Android SDK 36 and Build Tools 35.0.0 installed. Set `ANDROID_HOME` to the SDK path. The script expects a private signing key named `signing.p12` and its password in a file named `password` in `$GLYPH_SIGNING_DIR`. The default is `~/.android/glyphcodex/` on this PC. Keep these files private and backed up outside the project. The same signing key is required for updates.
+The unit tests cover sign-in with sample responses, quota parsing, flip timing and LED frames. For changes to the lights, try a flip with the screen on, while locked and after switching apps.
 
-On this PC use `GRADLE_CMD=glyph-gradle scripts/release.sh --offline` for low-priority builds. The script runs tests and release lint, checks the signed package and verifies the signing certificate against any existing APK before replacing it.
+## License
 
-### Publish a GitHub release
-
-Once the version bump has merged into `main`, run **Publish signed APK** from GitHub Actions on `main`. The workflow runs unit tests and Android lint, verifies the signing certificate, and publishes the APK and its SHA-256 checksum under the app version. Each version gets one release.
+GLYMIT is an independent project by Mishal, released under the [MIT license](LICENSE). Nothing distributes the Glyph SDK separately.

@@ -50,6 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
+          cd dist
           digest=$("$tools/apksigner" verify --print-certs GLYMIT.apk |
             sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           test "$digest" = '7b244cdbcecbbb1ad6e03fa16f1dfee3326ef8591d1a044998c5d08ebc8ea840'

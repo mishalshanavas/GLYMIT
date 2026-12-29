@@ -27,15 +27,14 @@ fi
 cert() {
     "$tools/apksigner" verify --print-certs "$1" | grep 'certificate SHA-256 digest:'
 }
-previous_apk=GLYMIT.apk
-if [[ ! -f "$previous_apk" ]]; then
-    previous_apk=GlyphCodex.apk
-fi
-if [[ -f "$previous_apk" ]]; then
+output=dist/GLYMIT.apk
+for previous_apk in "$output" GLYMIT.apk dist/legacy/GlyphCodex.apk GlyphCodex.apk; do
+    [[ -f "$previous_apk" ]] || continue
     old=$(cert "$previous_apk")
     new=$(cert "$apk")
     [[ "$old" = "$new" ]] || { echo "Signing certificate changed" >&2; exit 1; }
-fi
+    break
+done
 python3 - "$apk" <<'PY'
 from pathlib import Path
 from sys import argv
@@ -56,5 +55,6 @@ with ZipFile(argv[1]) as archive:
             if any(marker in data for marker in [b'Try demo', b'Exit demo', b'getDemo', b'setDemo']):
                 raise SystemExit('Unexpected simulation controls')
 PY
-mv "$apk" GLYMIT.apk
-sha256sum GLYMIT.apk
+mkdir -p dist
+mv "$apk" "$output"
+sha256sum "$output"
