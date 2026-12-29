@@ -11,6 +11,7 @@ local.properties
 
 *.apk
 *.idsig
+/dist/
 GLYMIT-source.zip
 GlyphCodex-source.zip
 app/libs/*.aar
