@@ -54,3 +54,7 @@ Before distributing publicly, verify support for third-party use of the sign-in 
 Run `scripts/release.sh` with Python 3, JDK 17, Android SDK 36 and Build Tools 35.0.0 installed. Set `ANDROID_HOME` to the SDK path. The script expects a private signing key named `signing.p12` and its password in a file named `password` in `$GLYPH_SIGNING_DIR`. The default is `~/.android/glyphcodex/` on this PC. Keep these files private and backed up outside the project. The same signing key is required for updates.
 
 On this PC use `GRADLE_CMD=glyph-gradle scripts/release.sh --offline` for low-priority builds. The script runs tests and release lint, checks the signed package and verifies the signing certificate against any existing APK before replacing it.
+
+### Publish a GitHub release
+
+Once the version bump has merged into `main`, run **Publish signed APK** from GitHub Actions on `main`. The workflow runs unit tests and Android lint, verifies the signing certificate, and publishes the APK and its SHA-256 checksum under the app version. Each version gets one release.

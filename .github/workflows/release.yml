@@ -1,0 +1,61 @@
+name: Publish signed APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: glymit-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platforms;android-36 build-tools;35.0.0'
+      - name: Fetch Nothing Glyph SDK
+        run: scripts/fetch-glyph-sdk.sh
+      - name: Build, test and sign release
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export GLYPH_SIGNING_DIR
+          GLYPH_SIGNING_DIR=$(mktemp -d "$RUNNER_TEMP/glymit-signing.XXXXXXXX")
+          trap 'rm -rf "$GLYPH_SIGNING_DIR"' EXIT
+          printf '%s' "$SIGNING_KEY" | base64 --decode > "$GLYPH_SIGNING_DIR/signing.p12"
+          printf '%s\n' "$SIGNING_PASSWORD" > "$GLYPH_SIGNING_DIR/password"
+          unset SIGNING_KEY SIGNING_PASSWORD
+          scripts/release.sh --no-daemon --console plain
+      - name: Verify upgrade signature and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          digest=$("$tools/apksigner" verify --print-certs GLYMIT.apk |
+            sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$digest" = '7b244cdbcecbbb1ad6e03fa16f1dfee3326ef8591d1a044998c5d08ebc8ea840'
+          version=$("$tools/aapt" dump badging GLYMIT.apk |
+            sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum GLYMIT.apk > GLYMIT.apk.sha256
+          gh release create "v$version" GLYMIT.apk GLYMIT.apk.sha256 \
+            --target "$GITHUB_SHA" --title "GLYMIT $version" --generate-notes
