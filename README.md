@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/glymit.gif" alt="As the Codex allowance on the laptop drops from 75% to 0%, the upper-left Glyph strip on a face-down Nothing Phone (2a) shrinks from 18 lit segments to none." width="100%">
+  <img src="assets/open-g.png" alt="GLYMIT Open G logo" width="112" height="112">
 </p>
 
 <h1 align="center">GLYMIT</h1>
@@ -21,6 +21,10 @@
 **Flip your phone to see how much Codex usage you have left.** GLYMIT is an open-source Android app that turns the rear Glyph strip on a Nothing Phone into a meter for your short-term or weekly allowance.
 
 With **75% left**, the Phone (2a) lights up **18 of 24 segments** on the upper-left arc. The bar shrinks as you use Codex and goes dark when you reach your limit. GLYMIT checks your allowance directly from the phone, even with your laptop closed.
+
+<p align="center">
+  <img src="assets/glymit.gif" alt="As the Codex allowance on the laptop drops from 75% to 0%, the upper-left Glyph strip on a face-down Nothing Phone (2a) shrinks from 18 lit segments to none." width="100%">
+</p>
 
 ## Supported phones
 
