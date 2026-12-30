@@ -55,7 +55,8 @@ class Dashboard(app: Application) {
     }
 
     val options = Options(app)
-    private var manualPage by mutableStateOf(page)
+    var manualPage by mutableStateOf(page)
+        private set
     val monitoredPage get() = if (options[Option.Auto]) reading?.tightest(now,manualPage) ?: manualPage else manualPage
     fun title(p: Page) = window(p)?.shortName() ?: p.title
 
@@ -146,6 +147,7 @@ class Dashboard(app: Application) {
             if (!active) continue
             if (withContext(Dispatchers.IO) { client.poll(device) }) {
                 if (expired) options.clear()
+                if (page == Page.Accounts) select(manualPage)
                 signedIn = true
                 expired = false
                 nextRead = 0

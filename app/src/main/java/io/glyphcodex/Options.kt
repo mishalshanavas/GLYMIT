@@ -6,7 +6,6 @@ import androidx.compose.runtime.*
 import androidx.core.content.edit
 import java.time.*
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 fun Window.amount(left: Boolean) = if (left) 100.0 - used else used
 fun Window.segments(total: Int, left: Boolean) =
@@ -30,13 +29,24 @@ fun resetConfirmed(previous: Long, current: Long?, now: Long) =
 
 enum class Option(val title: String, val initial: Boolean = false) {
     Left("Show remaining", true), Auto("Closest to limit"), Saver("Battery saver"),
-    Pocket("Pocket protection"), Early("80% used"), Late("95% used"),
-    Reset("Allowance reset"), History("Seven-day history")
+    Early("80% used"), Late("95% used"), Reset("Allowance reset")
 }
 
 class Options(private val app: Application) {
     private val prefs = app.getSharedPreferences("options",0)
-    private val data = app.getSharedPreferences("quota",0)
+    private val data = app.getSharedPreferences("quota", 0)
+
+    init {
+        // Remove the retired history chart and preferences when upgrading.
+        if (data.contains("days")) data.edit { remove("days") }
+        if (prefs.contains("History") || prefs.contains("Pocket")) {
+            prefs.edit {
+                remove("History")
+                remove("Pocket")
+            }
+        }
+    }
+
     private val flags = mutableStateMapOf<Option,Boolean>().apply {
         Option.entries.forEach { put(it,prefs.getBoolean(it.name,it.initial)) }
     }
@@ -44,7 +54,6 @@ class Options(private val app: Application) {
     fun set(key: Option, value: Boolean) {
         flags[key] = value
         prefs.edit { putBoolean(key.name,value) }
-        if (key == Option.History && !value) data.edit { remove("days") }
         if (!this[Option.Early] && !this[Option.Late]) blinkUntil = 0
     }
     var blinkUntil = 0L
@@ -55,13 +64,8 @@ class Options(private val app: Application) {
         notices.cancel(20)
         notices.cancel(21)
     }
-    fun days(): Map<Long,Int> = data.getStringSet("days",emptySet()).orEmpty().associate {
-        it.substringBefore(':').toLong() to it.substringAfter(':').toInt()
-    }
     fun record(reading: Reading) {
         val now = reading.fetched
-        val today = LocalDate.now().toEpochDay()
-        val history = days().filterKeys { it in today-6..today }.toMutableMap()
         val edit = data.edit()
         for (page in listOf(Page.Daily, Page.Weekly)) {
             val w = reading.window(page) ?: continue
@@ -89,12 +93,7 @@ class Options(private val app: Application) {
                     .setSmallIcon(R.drawable.ic_glyph).setContentTitle("GLYMIT · ${w.shortName()}")
                     .setContentText(message).setContentIntent(open).setAutoCancel(true).build())
             }
-            if (this[Option.History]) {
-                val peak = w.used.roundToInt()
-                history[today] = maxOf(history[today] ?: 0,peak)
-            }
         }
-        if (this[Option.History]) edit.putStringSet("days",history.map { "${it.key}:${it.value}" }.toSet())
         edit.apply()
     }
 }

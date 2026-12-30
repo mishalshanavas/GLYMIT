@@ -156,9 +156,7 @@ class GlyphService : Service(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val z = event.values[2]
         filtered = if (event.sensor.type == Sensor.TYPE_GRAVITY) z else .5f * filtered + .5f * z
-        val pocket = app.model.options[Option.Pocket]
-        val flat = kotlin.math.abs(event.values[0]) < 1.6f && kotlin.math.abs(event.values[1]) < 1.6f
-        val next = detector.sample(if (pocket && !flat) 0f else filtered, event.timestamp / 1_000_000, if (pocket) 1200 else 500)
+        val next = detector.sample(filtered, event.timestamp / 1_000_000)
         if (next != app.down) {
             app.down = next
             render()

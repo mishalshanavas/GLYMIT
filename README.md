@@ -34,7 +34,7 @@ The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16
 ## Getting started
 
 1. Turn on **Glyph Interface** in your phone settings and install [GLYMIT.apk](https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk). You can find the checksum alongside the APK on the [release page](https://github.com/mishalshanavas/GLYMIT/releases/latest).
-2. Open **Accounts → Sign in**. Follow the link to OpenAI in your browser, enter the code shown on your phone and return to GLYMIT. You may need to enable device-code sign-in in ChatGPT’s security settings.
+2. Tap **Sign in with ChatGPT**. Follow the link to OpenAI in your browser, enter the code shown on your phone and return to GLYMIT. You may need to enable device-code sign-in in ChatGPT’s security settings.
 3. Swipe to your short window or **Weekly**. Leave the app or lock your phone, then set it face down for half a second. Lift it to clear the lights.
 
 > [!IMPORTANT]
@@ -42,7 +42,7 @@ The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16
 
 ## Make it yours
 
-Everything below is in **Accounts**. The app remembers your last usage tab when you visit settings.
+Tap the gear icon to open **Settings**. The app remembers your last usage tab when you return.
 
 | Setting | What it does |
 | --- | --- |
@@ -50,8 +50,6 @@ Everything below is in **Accounts**. The app remembers your last usage tab when 
 | **Closest to limit** | Let the strip follow the window with the least remaining allowance. You can still swipe between both tabs. |
 | **Brightness** | Choose Low, Medium or High for the strip. |
 | **Alerts** | Get notified at 80% or 95% used, or when a reset is confirmed. A threshold crossing can pulse the strip three times. |
-| **Seven-day history** | See the highest usage recorded each day across both windows. Turn it off to erase the chart. |
-| **Pocket protection** | Require the phone to lie nearly flat for 1.2 seconds before the lights come on. |
 | **Battery saver** | Let the CPU sleep after 30 seconds locked. A new flip may wait until the phone wakes. |
 
 Tap the reset countdown on either usage tab to see the local date and time. The short tab follows the actual window your account reports, such as **5h** or **Daily**.
@@ -60,7 +58,7 @@ Tap the reset countdown on either usage tab to see the local date and time. The 
 
 The strip switches off when a reading is missing, reaches its reset time or is two minutes old. It also stays dark at **zero usage**, even when the screen shows 100% remaining, and at **zero remaining** in the default mode.
 
-GLYMIT checks usage once a minute while open or monitoring. On phones with sensors that can’t wake the CPU, locked monitoring can use extra battery. Use **Accounts → Glyph monitoring** or the **GLYMIT** Quick Settings tile to pause it. After a reboot or force-stop, open GLYMIT or tap the tile to resume.
+GLYMIT checks usage once a minute while open or monitoring. On phones with sensors that can’t wake the CPU, locked monitoring can use extra battery. Use **Settings → Glyph monitoring** or the **GLYMIT** Quick Settings tile to pause it. After a reboot or force-stop, open GLYMIT or tap the tile to resume.
 
 ## How it works
 
@@ -68,7 +66,7 @@ GLYMIT is a native Kotlin app built with Jetpack Compose and [Nothing’s Glyph 
 
 The client follows the open-source Codex [device login](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/login/src/device_code_auth.rs) and [usage requests](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/backend-client/src/client/rate_limit_resets.rs). These internal interfaces can change or reject third-party access. GLYMIT uses the percentages returned for your primary and secondary account limits.
 
-Android Keystore protects the local session. **Accounts → Sign out** removes it from your phone and clears usage history and alert records. Other sessions stay signed in.
+Android Keystore protects the local session. **Settings → Sign out** removes it from your phone and clears alert records. Other sessions stay signed in.
 
 ## Build from source
 

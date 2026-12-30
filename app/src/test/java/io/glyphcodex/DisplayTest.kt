@@ -69,13 +69,9 @@ class DisplayTest {
         assertEquals(Page.Weekly,data.tightest(101,Page.Daily))
         assertEquals(Page.Daily,data.tightest(105,Page.Weekly))
     }
-    @Test fun resetAndPocket() {
+    @Test fun confirmsResetAfterPreviousDeadline() {
         assertEquals(false,resetConfirmed(100,100,105))
         assertEquals(true,resetConfirmed(100,300,105))
         assertEquals(false,resetConfirmed(100,300,99))
-        val detector = FlipDetector()
-        assertEquals(false,detector.sample(-9.8f,0,1200))
-        assertEquals(false,detector.sample(-9.8f,700,1200))
-        assertEquals(true,detector.sample(-9.8f,1200,1200))
     }
 }
