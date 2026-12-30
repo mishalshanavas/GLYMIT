@@ -1,163 +1,374 @@
 package io.glyphcodex
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val light = lightColorScheme(
-    background = Color.White, onBackground = Color.Black, surface = Color.White,
-    primary = Color.Black, onPrimary = Color.White, onSurface = Color.Black,
-    onSurfaceVariant = Color(0xFF656565), outlineVariant = Color(0xFFE8E8E8)
+    background = Color.White,
+    surface = Color.White,
+    onBackground = Color(0xFF151515),
+    onSurface = Color(0xFF151515),
+    onSurfaceVariant = Color(0xFF5F5F5F),
+    primary = Color(0xFF171717),
+    onPrimary = Color.White,
+    secondaryContainer = Color(0xFF252525),
+    onSecondaryContainer = Color.White,
+    inverseSurface = Color(0xFF252525),
+    inverseOnSurface = Color(0xFFF4F4F4),
+    surfaceContainerHigh = Color(0xFFEAEAEA),
+    outline = Color(0xFF777777),
+    outlineVariant = Color(0xFFDCDCDC)
 )
 private val dark = darkColorScheme(
-    background = Color.Black, onBackground = Color.White, surface = Color.Black,
-    primary = Color.White, onPrimary = Color.Black, onSurface = Color.White,
-    onSurfaceVariant = Color(0xFFAAAAAA), outlineVariant = Color(0xFF2B2B2B)
+    background = Color(0xFF101010),
+    surface = Color(0xFF101010),
+    onBackground = Color(0xFFF1F1F1),
+    onSurface = Color(0xFFF1F1F1),
+    onSurfaceVariant = Color(0xFFAEAEAE),
+    primary = Color(0xFFF1F1F1),
+    onPrimary = Color(0xFF171717),
+    secondaryContainer = Color(0xFFEAEAEA),
+    onSecondaryContainer = Color(0xFF171717),
+    inverseSurface = Color(0xFFEAEAEA),
+    inverseOnSurface = Color(0xFF171717),
+    surfaceContainerHigh = Color(0xFF262626),
+    outline = Color(0xFF898989),
+    outlineVariant = Color(0xFF393939)
 )
+internal val ScreenWidth = 520.dp
+
+private val typography = Typography(
+    headlineSmall = TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+)
+internal val PanelShape = RoundedCornerShape(24.dp)
 
 @Composable
 fun Screen(model: Dashboard, strip: GlyphStrip, sensor: Boolean, flipped: Boolean) {
-    val pager = rememberPagerState(initialPage = model.page.ordinal) { Page.entries.size }
-    val scope = rememberCoroutineScope()
-    val navigate: (Page) -> Unit = { tab ->
-        scope.launch { pager.animateScrollToPage(tab.ordinal, animationSpec = tween(310)) }
-    }
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { model.select(Page.entries[it]) }
-    }
-    BackHandler(model.code != null) { model.cancelLogin() }
     if (flipped) {
         Box(Modifier.fillMaxSize().background(Color.Black))
         return
     }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
-        Surface(Modifier.fillMaxSize()) {
+    val settings = model.page == Page.Accounts
+    val closeSettings = { model.select(model.manualPage) }
+    BackHandler(settings || model.code != null) {
+        if (model.code != null) model.cancelLogin() else closeSettings()
+    }
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, typography = typography) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (model.code != null) {
-                    Login(model)
-                    return@Column
-                }
-                HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
-                    val tab = Page.entries[index]
-                    Box(Modifier.fillMaxSize().graphicsLayer {
-                        alpha = 1f - abs(pager.getOffsetDistanceInPages(index)).coerceIn(0f, 1f)
-                    }, contentAlignment = Alignment.Center) {
-                        if (tab == Page.Accounts) {
-                            Accounts(model, strip, sensor)
+                when {
+                    model.code != null -> Login(model)
+                    settings -> {
+                        Header(model, closeSettings)
+                        Accounts(model, strip, sensor)
+                    }
+                    else -> {
+                        Header(model) { model.select(Page.Accounts) }
+                        if (model.signedIn && !model.expired) {
+                            Allowances(model, strip)
                         } else {
-                            Usage(model, tab, navigate)
+                            Welcome(model)
                         }
                     }
                 }
-                Tabs(model, pager, navigate)
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(model: Dashboard, pager: PagerState, navigate: (Page) -> Unit) {
-    val palette = MaterialTheme.colorScheme
-    val position = pager.currentPage + pager.currentPageOffsetFraction
-    Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
-        Row(Modifier.fillMaxWidth().selectableGroup()) {
-            Page.entries.forEach { page ->
-                val distance = abs(position - page.ordinal).coerceIn(0f, 1f)
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(
-                    selected = page.ordinal == pager.currentPage,
-                    role = Role.Tab,
-                    onClick = { navigate(page) }
-                ), contentAlignment = Alignment.Center) {
-                    Text(model.title(page), fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                        color = lerp(palette.onSurface, palette.onSurfaceVariant, distance))
+private fun Header(model: Dashboard, navigate: () -> Unit) {
+    val settings = model.page == Page.Accounts
+    TopAppBar(
+        title = {
+            if (settings) {
+                Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            } else {
+                Text(
+                    "GLYMIT", Modifier.padding(start = 8.dp), fontSize = 16.sp,
+                    letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
+        },
+        modifier = Modifier.widthIn(max = ScreenWidth).fillMaxWidth(),
+        navigationIcon = {
+            if (settings) {
+                IconButton(onClick = navigate) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to usage")
                 }
             }
+        },
+        actions = {
+            if (!settings) {
+                if (model.signedIn && !model.expired) {
+                    if (model.busy) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                    } else {
+                        IconButton(onClick = model::refresh, enabled = model.canRequest) {
+                            Icon(Icons.Default.Refresh, "Refresh usage", Modifier.size(20.dp))
+                        }
+                    }
+                }
+                IconButton(onClick = navigate) { Icon(Icons.Default.Settings, "Settings", Modifier.size(20.dp)) }
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+        windowInsets = WindowInsets(0, 0, 0, 0)
+    )
+}
+
+@Composable
+private fun Welcome(model: Dashboard) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                if (model.expired) "Session expired" else "Connect to Codex",
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall
+            )
+            Spacer(Modifier.height(12.dp))
+            Caption("Check your remaining quota and reset times on your phone.")
+            Spacer(Modifier.height(28.dp))
+            Action(when {
+                model.busy -> "Connecting…"
+                model.expired -> "Sign in again"
+                else -> "Sign in with ChatGPT"
+            },
+                enabled = model.canRequest, onClick = model::connect)
+            Spacer(Modifier.height(16.dp))
+            Caption(model.error ?: "Sign-in grants Codex access. GLYMIT only checks usage and renews your session.")
         }
-        Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-            val x = (position + .5f) * size.width / Page.entries.size
-            val half = 10.dp.toPx()
-            drawLine(palette.onSurface, Offset(x - half, center.y), Offset(x + half, center.y),
-                size.height, StrokeCap.Round)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
+    val pages = listOf(Page.Daily, Page.Weekly)
+    val pager = rememberPagerState(initialPage = pages.indexOf(model.manualPage)) { pages.size }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { model.select(pages[it]) }
+    }
+    fun navigate(index: Int) {
+        scope.launch {
+            pager.animateScrollToPage(
+                index, animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+    }
+    HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
+        Usage(model, pages[index], strip) { navigate(1 - index) }
+    }
+    SecondaryTabRow(
+        selectedTabIndex = pager.currentPage,
+        modifier = Modifier.widthIn(max = ScreenWidth).fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 8.dp),
+        containerColor = MaterialTheme.colorScheme.background,
+        divider = {},
+        indicator = {
+            TabRowDefaults.SecondaryIndicator(
+                Modifier.tabIndicatorOffset(pager.currentPage, matchContentSize = true),
+                height = 2.dp
+            )
+        }
+    ) {
+        pages.forEachIndexed { index, page ->
+            Tab(
+                selected = pager.currentPage == index,
+                onClick = { navigate(index) },
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = { Text(model.title(page), style = MaterialTheme.typography.labelLarge) }
+            )
         }
     }
 }
 
 @Composable
-private fun Usage(model: Dashboard, page: Page, navigate: (Page) -> Unit) {
+private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: () -> Unit) {
     val window = model.window(page)
-    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-        .padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        when {
-            window != null && model.fresh(window) -> {
-                val left = model.options[Option.Left]
-                Caption(window.shortName() + if (left) " remaining" else " used")
-                val percent by animateFloatAsState(window.amount(left).toFloat(),
-                    tween(440), label = "Usage")
-                BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                    val size = minOf(116f, maxWidth.value / (2.7f * scale))
-                    Text(usageLabel(percent), fontSize = size.sp, fontWeight = FontWeight.Light,
-                        letterSpacing = (-size * .055f).sp, maxLines = 1,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
-                }
-                ProgressLine(percent / 100)
-                Spacer(Modifier.height(24.dp))
-                var exact by remember { mutableStateOf(false) }
-                TextButton(onClick = { exact = !exact }) {
-                    Caption(if (exact) exactTime(window.reset) else resetLabel(window.reset, model.now))
-                }
+    val other = if (page == Page.Daily) Page.Weekly else Page.Daily
+    Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(0f, -0.16f)) {
+        Column(
+            Modifier.widthIn(max = ScreenWidth).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+            if (window == null || !model.fresh(window)) {
+                AllowancePlaceholder(model, page, other, showOther)
+                return@Column
             }
-            !model.signedIn || model.expired -> {
-                Text("GLYMIT", fontSize = 32.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
-                Spacer(Modifier.height(12.dp))
-                Caption(if (model.expired) "Session expired. Sign in again." else "Connect ChatGPT to see your usage.")
-                Spacer(Modifier.height(28.dp))
-                Action("Connect ChatGPT") { navigate(Page.Accounts) }
+
+            val remaining = model.options[Option.Left]
+            val amount = window.amount(remaining)
+            val status = when {
+                model.error != null -> model.error
+                !model.enabled -> "Glyph monitoring is off"
+                !strip.ready -> strip.status
+                model.monitoredPage != page -> "Glyph follows ${model.title(model.monitoredPage)}"
+                else -> null
             }
-            model.busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            else -> {
-                Caption(model.error ?: if (window != null) "Waiting for an update"
-                    else "No ${page.title.lowercase()} limit available")
-                if (model.canRequest) TextButton(onClick = model::refresh) { Text("Refresh") }
+
+            Text(
+                if (remaining) "Quota remaining" else "Quota used",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            QuotaValue(amount)
+            Meter(amount, strip.segments)
+            Spacer(Modifier.height(12.dp))
+            ResetTime(window, model.now)
+            if (status != null) {
+                DetailLine(status, Modifier.padding(top = 8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ProgressLine(fraction: Float) {
+private fun QuotaValue(amount: Double) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp)) {
+        val scale = LocalDensity.current.fontScale
+        val size = minOf(112f, maxWidth.value / (2.45f * scale))
+        val percentage = usageLabel(amount.toFloat())
+        val value = buildAnnotatedString {
+            append(percentage.removeSuffix("%"))
+            withStyle(SpanStyle(fontSize = (size * 0.48f).sp, letterSpacing = 0.sp)) { append("%") }
+        }
+        Text(
+            value, fontSize = size.sp, lineHeight = (size * 1.08f).sp,
+            fontWeight = FontWeight.Medium, letterSpacing = (-size * 0.045f).sp,
+            maxLines = 1, overflow = TextOverflow.Clip,
+            style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
+        )
+    }
+}
+
+@Composable
+private fun AllowancePlaceholder(model: Dashboard, page: Page, other: Page, showOther: () -> Unit) {
+    val updating = model.busy
+    Text(
+        when {
+            updating -> "Checking quota…"
+            model.error != null -> "Usage unavailable"
+            else -> "No reading for ${model.title(page)}"
+        },
+        style = MaterialTheme.typography.headlineSmall
+    )
+    if (!updating) {
+        model.error?.let { DetailLine(it, Modifier.padding(top = 8.dp)) }
+        if (model.fresh(model.window(other))) {
+            TextButton(onClick = showOther, contentPadding = PaddingValues(end = 12.dp)) {
+                Text("View ${model.title(other)}")
+            }
+        } else if (model.canRequest) {
+            TextButton(onClick = model::refresh, contentPadding = PaddingValues(end = 12.dp)) {
+                Text("Refresh")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetTime(window: Window, now: Long) {
+    var exact by rememberSaveable { mutableStateOf(false) }
+    if (window.reset == null) {
+        DetailLine("Reset time unavailable", Modifier.padding(vertical = 12.dp))
+    } else {
+        TextButton(
+            onClick = { exact = !exact },
+            modifier = Modifier.heightIn(min = 48.dp),
+            contentPadding = PaddingValues(end = 12.dp)
+        ) {
+            DetailLine(
+                if (exact) exactTime(window.reset) else resetLabel(window.reset, now),
+                Modifier.weight(1f, fill = false)
+            )
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun DetailLine(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Meter(amount: Double, segments: Int) {
     val palette = MaterialTheme.colorScheme
-    Canvas(Modifier.widthIn(max = 246.dp).fillMaxWidth().height(4.dp)
-        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
-        val start = Offset(0f, center.y)
-        drawLine(palette.outlineVariant, start, Offset(size.width, center.y), size.height, StrokeCap.Round)
-        if (fraction > 0) drawLine(palette.onSurface, start, Offset(fraction * size.width, center.y),
-            size.height, StrokeCap.Round)
+    val lit = (amount * segments / 100).roundToInt().coerceIn(if (amount > 0) 1 else 0, segments)
+    val animatedLit by animateFloatAsState(
+        lit.toFloat(),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        label = "Quota meter"
+    )
+    Canvas(Modifier.fillMaxWidth().height(6.dp)
+        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(amount.toFloat() / 100, 0f..1f) }) {
+        val spacing = size.width / segments
+        val width = spacing * .76f
+        repeat(segments) { index ->
+            drawRoundRect(
+                color = lerp(palette.outlineVariant, palette.onSurface, (animatedLit - index).coerceIn(0f, 1f)),
+                topLeft = Offset(
+                    (if (layoutDirection == LayoutDirection.Rtl) segments - 1 - index else index) * spacing
+                        + (spacing - width) / 2,
+                    0f
+                ),
+                size = Size(width, size.height),
+                cornerRadius = CornerRadius(width / 2)
+            )
+        }
     }
 }
 

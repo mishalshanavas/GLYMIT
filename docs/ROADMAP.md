@@ -1,6 +1,6 @@
 # GLYMIT feature ideas
 
-Original proposals. Version 0.7 implements items 1, 2, 3, 5, 6, 7, 9, 12 and 15 with details in README.md. Remaining mode now applies to the strip too. The chart shows daily peaks and gaps. Keep the main screen focused on one value and its reset time. Put optional controls under Accounts.
+Original proposals. Version 0.7 implements items 1, 2, 3, 5, 6, 7 and 9 with details in README.md. Remaining mode now applies to the strip too. Items 12 and 15 were removed to simplify Settings. Keep the main screen focused on one value and its reset time. Put optional controls under Settings.
 
 ## First three
 

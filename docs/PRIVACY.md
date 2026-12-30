@@ -11,10 +11,10 @@ GLYMIT uses the session to read usage and renew credentials. It does not read ch
 ## Data on your phone
 
 - Credentials and the account identifier are encrypted using a key held by Android Keystore. The session file is stored outside Android backups.
-- Current percentages and reset times are kept in memory. The app saves settings and each allowance’s peak usage and reset timestamp locally to avoid repeated alerts. Optional history stores daily peak usage for seven days. Turning history off erases the chart. Signing out removes both chart and alert records.
+- Current percentages and reset times are kept in memory. The app saves settings and each allowance’s peak usage and reset timestamp locally to avoid repeated alerts. Signing out removes those alert records.
 - Orientation readings are processed on the phone to detect flips. The app does not save a movement history. It sends light levels to the Nothing system service.
 - Android may show notifications including usage thresholds and reset alerts if you allow them. GLYMIT has no permission to read other apps’ notifications. The rear bar can reveal approximate usage to nearby people while your screen is locked.
 
 ## Your controls
 
-Disable monitoring in Accounts or Quick Settings to stop background polling, motion detection and light control. Opening the dashboard still refreshes usage. Sign out in Accounts to remove the local session and clear usage from the app. This does not revoke sessions elsewhere. Clearing app storage also removes local preferences.
+Disable monitoring in Settings or Quick Settings to stop background polling, motion detection and light control. Opening the dashboard still refreshes usage. Sign out in Settings to remove the local session and clear usage from the app. This does not revoke sessions elsewhere. Clearing app storage also removes local preferences.

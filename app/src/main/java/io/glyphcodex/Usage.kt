@@ -62,14 +62,14 @@ data class Reading(val windows: List<Window>, val fetched: Long) {
 class FlipDetector {
     private var since: Long? = null
     private var down = false
-    fun sample(z: Float, elapsedMs: Long, hold: Long = 500): Boolean {
+    fun sample(z: Float, elapsedMs: Long): Boolean {
         if (z > -7.5f) {
             down = false
             since = null
         } else if (!down) {
             if (z <= -8.8f) {
                 val start = since ?: elapsedMs.also { since = it }
-                down = elapsedMs - start >= hold
+                down = elapsedMs - start >= 500
             } else since = null
         }
         return down
