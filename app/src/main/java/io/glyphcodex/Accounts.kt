@@ -28,9 +28,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun Accounts(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
+internal fun Accounts(
+    model: Dashboard, strip: GlyphStrip, sensor: Boolean, updates: AppUpdateState, showUpdateSettings: Boolean
+) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     if (confirm) {
         AlertDialog(
@@ -46,8 +49,15 @@ internal fun Accounts(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
         )
     }
+    val scroll = rememberScrollState()
+    LaunchedEffect(showUpdateSettings) {
+        if (showUpdateSettings) {
+            snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+            scroll.scrollTo(scroll.maxValue)
+        }
+    }
     Column(
-        Modifier.widthIn(max = ScreenWidth).fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.widthIn(max = ScreenWidth).fillMaxSize().verticalScroll(scroll)
             .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
@@ -56,7 +66,7 @@ internal fun Accounts(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
         }
         AccountSettings(model, onSignOut = { confirm = true })
         SettingsSection("App updates") {
-            AppUpdates()
+            AppUpdates(updates)
         }
     }
 }

@@ -56,7 +56,11 @@ Tap the gear icon to open **Settings**. The app remembers your last usage tab wh
 | **Alerts** | Get notified at 80% or 95% used, or when a reset is confirmed. A threshold crossing can pulse the strip three times. |
 | **Battery saver** | Let the CPU sleep after 30 seconds locked. A new flip may wait until the phone wakes. |
 
-Tap the reset countdown on either usage tab to see the local date and time. The short tab follows the actual window your account reports, such as **5h** or **Daily**.
+When you reach a quota limit, the countdown updates every second. Tap the countdown on either usage tab to see the local date and time. The short tab follows the actual window your account reports, such as **5h** or **Daily**.
+
+### App updates
+
+GLYMIT checks GitHub Releases when you open the app. Tap **View update** or go to **Settings → App updates** to check manually. Choose **Download and install**, allow GLYMIT to install apps if prompted, then confirm the update in Android’s installer.
 
 ### When the strip stays dark
 

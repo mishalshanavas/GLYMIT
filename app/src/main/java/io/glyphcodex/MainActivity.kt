@@ -13,7 +13,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // The activity and the locked session must use the same SDK connection and quota reader.
 class GlyphApp : Application() {
@@ -53,6 +55,7 @@ class GlyphApp : Application() {
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as GlyphApp
+    private val updates = AppUpdateState()
     private var resumed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,7 +87,7 @@ class MainActivity : ComponentActivity() {
                 val systemBars = WindowInsets.Type.systemBars()
                 if (flipped) window.insetsController?.hide(systemBars) else window.insetsController?.show(systemBars)
             }
-            Screen(model, app.strip, app.motion != null, flipped)
+            Screen(model, app.strip, app.motion != null, flipped, updates)
         }
     }
 
@@ -92,6 +95,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         app.showing = true
         app.strip.bind()
+        lifecycleScope.launch { updates.check(automatic = true) }
     }
 
     override fun onResume() {

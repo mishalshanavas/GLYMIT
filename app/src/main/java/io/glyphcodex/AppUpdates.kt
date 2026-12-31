@@ -37,7 +37,7 @@ internal fun isNewerRelease(candidate: String, installed: String): Boolean {
     return false
 }
 
-private data class AppRelease(val version: String, val size: Long) {
+internal data class AppRelease(val version: String, val size: Long) {
     val apkUrl = "https://github.com/$REPOSITORY/releases/download/v$version/$APK_NAME"
 }
 
@@ -111,12 +111,45 @@ private suspend fun downloadUpdate(context: Context, release: AppRelease): File 
         }
     }
 
+internal class AppUpdateState {
+    var status by mutableStateOf<String?>(null)
+        private set
+    var release by mutableStateOf<AppRelease?>(null)
+        private set
+    var checking by mutableStateOf(false)
+        private set
+    var startupPrompt by mutableStateOf(false)
+        private set
+
+    suspend fun check(automatic: Boolean = false) {
+        if (checking || (automatic && release != null)) return
+        checking = true
+        release = null
+        status = "Checking GitHub Releases…"
+        try {
+            val update = withContext(Dispatchers.IO) { latestUpdate() }
+            release = update
+            status = if (update == null) "GLYMIT is up to date." else "GLYMIT ${update.version} is available."
+            startupPrompt = automatic && update != null
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            status = if (automatic) null else "Couldn’t check for updates. Try again."
+        } finally {
+            checking = false
+        }
+    }
+
+    fun dismissPrompt() {
+        startupPrompt = false
+    }
+}
+
 @Composable
-internal fun AppUpdates() {
+internal fun AppUpdates(updates: AppUpdateState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
-    var release by remember { mutableStateOf<AppRelease?>(null) }
     var busy by remember { mutableStateOf(false) }
 
     fun install(update: AppRelease) {
@@ -142,7 +175,11 @@ internal fun AppUpdates() {
     }
 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val update = release ?: return@rememberLauncherForActivityResult
+        val update = updates.release
+        if (update == null) {
+            busy = false
+            return@rememberLauncherForActivityResult
+        }
         if (context.packageManager.canRequestPackageInstalls()) {
             install(update)
         } else {
@@ -153,28 +190,15 @@ internal fun AppUpdates() {
 
     ListItem(
         headlineContent = { Text("App version ${BuildConfig.VERSION_NAME}") },
-        supportingContent = status?.let { message -> { Text(message) } }
+        supportingContent = (status ?: updates.status)?.let { message -> { Text(message) } }
     )
-    TextButton(enabled = !busy, onClick = {
-        busy = true
-        release = null
-        status = "Checking GitHub Releases…"
-        scope.launch {
-            try {
-                val update = withContext(Dispatchers.IO) { latestUpdate() }
-                release = update
-                status = if (update == null) "GLYMIT is up to date." else "GLYMIT ${update.version} is available."
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                status = "Couldn’t check for updates. Try again."
-            } finally {
-                busy = false
-            }
-        }
+    val ready = !busy && !updates.checking
+    TextButton(enabled = ready, onClick = {
+        status = null
+        scope.launch { updates.check() }
     }) { Text("Check for updates") }
-    release?.let { update ->
-        TextButton(enabled = !busy, onClick = {
+    updates.release?.let { update ->
+        TextButton(enabled = ready, onClick = {
             if (context.packageManager.canRequestPackageInstalls()) {
                 install(update)
             } else {
