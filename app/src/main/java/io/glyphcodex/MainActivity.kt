@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.service.quicksettings.TileService
 import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
 import android.widget.Toast
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleTileLaunch(intent)
         val bars = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         window.isNavigationBarContrastEnforced = false
@@ -94,6 +96,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
             Screen(model, flipped, updates)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleTileLaunch(intent)
+    }
+
+    private fun handleTileLaunch(intent: Intent) {
+        if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
+            val model = app.model
+            model.select(model.manualPage)
         }
     }
 

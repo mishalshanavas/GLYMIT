@@ -1,12 +1,17 @@
 package io.glyphcodex
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -14,11 +19,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -41,8 +49,8 @@ internal fun Accounts(model: Dashboard, updates: AppUpdateState, showUpdateSetti
     }
     Column(
         Modifier.widthIn(max = ScreenWidth).fillMaxSize().verticalScroll(scroll)
-            .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+            .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         AccountSettings(model)
         if (model.signedIn && !model.expired) {
@@ -72,58 +80,99 @@ private fun AccountSettings(model: Dashboard) {
             dismissButton = { TextButton(onClick = { signOutId = null }) { Text("Cancel") } }
         )
     }
-    SettingsSection("Accounts") {
-        model.accounts.forEach { account ->
-            val active = account.id == model.activeId
-            val expired = model.needsLogin(account)
+    val active = model.accounts.find { it.id == model.activeId }
+    if (active != null) {
+        SettingsCard {
             ListItem(
-                headlineContent = { Text(account.label) },
-                supportingContent = {
-                    Text(when {
-                        active && expired -> "Active · Sign in required"
-                        expired -> "Sign in required"
-                        active -> "Active"
-                        else -> "Saved"
-                    })
+                headlineContent = { Text(active.label, fontWeight = FontWeight.SemiBold) },
+                supportingContent = { Text(if (model.expired) "Sign in required" else "Active account") },
+                leadingContent = {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            SettingIcon(Icons.Default.Person)
+                        }
+                    }
                 },
                 trailingContent = {
-                    TextButton(enabled = !model.busy, onClick = {
-                        if (active) signOutId = account.id else model.switchAccount(account.id)
-                    }) { Text(if (active) "Sign out" else "Switch") }
-                }
-            )
-        }
-        TextButton(enabled = !model.busy, onClick = model::connect) {
-            Text(when {
-                !model.signedIn -> "Sign in with ChatGPT"
-                model.expired -> "Sign in again"
-                else -> "Add account"
-            })
-        }
-        if (model.error != null || !model.signedIn) {
-            Detail(
-                model.error ?: "Sign-in grants Codex access to fetch usage and renew your session.",
-                Modifier.padding(horizontal = 16.dp)
+                    TextButton(enabled = !model.busy, onClick = { signOutId = active.id }) {
+                        Text("Sign out")
+                    }
+                },
+                colors = settingsRowColors()
             )
         }
     }
-}
-
-@Composable
-private fun Detail(value: String, modifier: Modifier = Modifier) {
-    Text(value, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsSection("Accounts") {
+        model.accounts.filter { it.id != model.activeId }.forEach { account ->
+            ListItem(
+                headlineContent = { Text(account.label) },
+                supportingContent = { Text(if (model.needsLogin(account)) "Sign in required" else "Saved") },
+                leadingContent = { SettingIcon(Icons.Default.Person) },
+                trailingContent = {
+                    TextButton(enabled = !model.busy, onClick = { model.switchAccount(account.id) }) {
+                        Text("Switch")
+                    }
+                },
+                colors = settingsRowColors()
+            )
+            SettingsDivider()
+        }
+        SettingsAction(
+            title = when {
+                !model.signedIn -> "Sign in with ChatGPT"
+                model.expired -> "Sign in again"
+                else -> "Add account"
+            },
+            icon = Icons.Default.Add,
+            enabled = !model.busy,
+            onClick = model::connect
+        )
+        if (model.error != null || !model.signedIn) {
+            Text(
+                model.error ?: "Sign-in grants Codex access to fetch usage and renew your session.",
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column {
         Text(
-            title, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp).semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
+            title, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).semantics { heading() },
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        content()
+        SettingsCard(content)
     }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    val palette = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = palette.surfaceContainerLowest
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+internal fun settingsRowColors() = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)
+
+@Composable
+internal fun SettingsDivider() {
+    HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp))
+}
+
+@Composable
+internal fun SettingIcon(icon: ImageVector) {
+    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -142,7 +191,7 @@ internal fun Login(model: Dashboard) {
                 Caption("Choose the ChatGPT account you want to add in your browser.")
                 Spacer(Modifier.height(12.dp))
             }
-            Caption("Enter this code at auth.openai.com, then return here. Keep it private.")
+            Caption("On OpenAI’s page, press and hold the first box and tap Paste.")
             Spacer(Modifier.height(24.dp))
             Surface(shape = PanelShape) {
                 Text(
@@ -152,14 +201,24 @@ internal fun Login(model: Dashboard) {
             }
             Spacer(Modifier.height(28.dp))
             Action("Open OpenAI sign-in") {
+                val code = model.code ?: return@Action
+                copyDeviceCode(context, code)
                 failed = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, LOGIN_URL.toUri())) }.isFailure
+            }
+            TextButton(onClick = { model.code?.let { copyDeviceCode(context, it) } }) {
+                Text("Copy code")
             }
             TextButton(onClick = model::cancelLogin) { Text("Cancel") }
             Spacer(Modifier.height(16.dp))
-            Caption(if (failed) "Open $LOGIN_URL in your browser."
+            Caption(if (failed) "Code copied. Open $LOGIN_URL in your browser."
                 else "This grants Codex access. GLYMIT only checks usage and renews your encrypted session.")
         }
     }
+}
+
+private fun copyDeviceCode(context: Context, code: String) {
+    context.getSystemService(ClipboardManager::class.java)
+        .setPrimaryClip(ClipData.newPlainText("OpenAI device code", code))
 }
 
 @Composable
@@ -180,21 +239,26 @@ private fun Preferences(model: Dashboard) {
     if (strip != null) {
         SettingsSection("Glyph") {
             val status = if (model.enabled && !strip.ready) strip.status else null
-            SettingSwitch("Glyph monitoring", model.enabled, status) { enabled ->
+            SettingSwitch("Glyph monitoring", model.enabled, status, Icons.Default.Settings) { enabled ->
                 model.enableMonitoring(enabled)
                 if (enabled) requestNotifications()
             }
-            SettingsAction("Brightness", model.brightness.name) { brightnessOpen = true }
-            Preference(options, Option.Auto, "Show the window with the least quota left")
-            Preference(options, Option.Saver, "Limit flip detection after 30 seconds locked")
-            SettingsAction("Add Quick Settings tile") { requestGlyphTile(context) }
+            SettingsDivider()
+            SettingsAction("Brightness", Icons.Default.Star, model.brightness.name) { brightnessOpen = true }
+            SettingsDivider()
+            Preference(options, Option.Auto, "Show the window with the least quota left", Icons.Default.Refresh)
+            SettingsDivider()
+            Preference(options, Option.Saver, "Limit flip detection after 30 seconds locked", Icons.Default.Lock)
+            SettingsDivider()
+            SettingsAction("Add Quick Settings tile", Icons.Default.Add) { requestGlyphTile(context) }
         }
     }
 
     SettingsSection("Usage") {
-        Preference(options, Option.Left)
+        Preference(options, Option.Left, icon = Icons.Default.Check)
+        SettingsDivider()
         val count = alerts.count { options[it] }
-        SettingsAction("Alerts", if (count == 0) "Off" else "$count enabled") { alertsOpen = true }
+        SettingsAction("Alerts", Icons.Default.Notifications, if (count == 0) "Off" else "$count enabled") { alertsOpen = true }
     }
 
     if (brightnessOpen && strip != null) {
@@ -222,12 +286,25 @@ private fun Preferences(model: Dashboard) {
 }
 
 @Composable
-private fun SettingsAction(title: String, value: String? = null, onClick: () -> Unit) {
+internal fun SettingsAction(
+    title: String,
+    icon: ImageVector,
+    value: String? = null,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    val palette = MaterialTheme.colorScheme
     ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = value?.let { { Text(it) } },
-        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        headlineContent = { Text(title, color = if (enabled) palette.onSurface else palette.onSurfaceVariant) },
+        leadingContent = { SettingIcon(icon) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                value?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.onSurfaceVariant) }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = palette.onSurfaceVariant)
+            }
+        },
+        colors = settingsRowColors(),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
     )
 }
 
@@ -261,9 +338,10 @@ private fun Preference(
     options: Options,
     option: Option,
     supporting: String? = null,
+    icon: ImageVector? = null,
     onEnable: () -> Unit = {}
 ) {
-    SettingSwitch(option.title, options[option], supporting) { enabled ->
+    SettingSwitch(option.title, options[option], supporting, icon) { enabled ->
         options.set(option, enabled)
         if (enabled) onEnable()
     }
@@ -274,12 +352,16 @@ private fun SettingSwitch(
     title: String,
     checked: Boolean,
     supporting: String? = null,
+    icon: ImageVector? = null,
     onToggle: (Boolean) -> Unit
 ) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = supporting?.let { { Text(it) } },
+        leadingContent = icon?.let { { SettingIcon(it) } },
         trailingContent = { Switch(checked, onCheckedChange = null) },
+        colors = if (icon == null) ListItemDefaults.colors(containerColor = Color.Transparent)
+        else settingsRowColors(),
         modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onToggle)
     )
 }

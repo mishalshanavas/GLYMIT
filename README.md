@@ -42,7 +42,7 @@ The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16
 ## Getting started
 
 1. Install [GLYMIT.apk](https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk). You can find the checksum alongside the APK on the [release page](https://github.com/mishalshanavas/GLYMIT/releases/latest).
-2. Tap **Sign in with ChatGPT**. Follow the link to OpenAI in your browser, enter the code shown on your phone and return to GLYMIT. You may need to enable device-code sign-in in ChatGPT’s security settings.
+2. Tap **Sign in with ChatGPT**. Tap **Open OpenAI sign-in** to copy your device code and open the browser. Press and hold the first code box on OpenAI’s page, then tap **Paste**. Return to GLYMIT after approving. You may need to enable device-code sign-in in ChatGPT’s security settings.
 3. Swipe to your short window or **Weekly**. To use the lights on a supported Nothing phone, enable **Glyph Interface** in your phone settings. Set the phone face down for half a second and lift it to clear the lights.
 
 > [!IMPORTANT]
@@ -80,7 +80,7 @@ GLYMIT checks GitHub Releases when you open the app. Tap **View update** or go t
 
 The strip switches off when a reading is missing, reaches its reset time or is two minutes old. It also stays dark at **zero usage**, even when the screen shows 100% remaining, and at **zero remaining** in the default mode.
 
-GLYMIT checks usage once a minute while open or monitoring. On phones with sensors that can’t wake the CPU, locked monitoring can use extra battery. Use **Settings → Glyph monitoring** or the **GLYMIT** Quick Settings tile to pause it. After a reboot or force-stop, open GLYMIT or tap the tile to resume.
+GLYMIT checks usage once a minute while open or monitoring. On phones with sensors that can’t wake the CPU, locked monitoring can use extra battery. Use **Settings → Glyph monitoring** or tap the **GLYMIT** Quick Settings tile to pause it. Long-press the tile to open the quota dashboard. After a reboot or force-stop, open GLYMIT or tap the tile to resume.
 
 ## How it works
 

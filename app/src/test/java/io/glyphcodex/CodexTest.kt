@@ -18,11 +18,11 @@ class CodexTest {
             when (calls++) {
                 0 -> {
                     assertTrue(url.endsWith("/usercode"))
-                    JSONObject("""{"device_auth_id":"d","user_code":"ABC","interval":"4"}""")
+                    JSONObject("""{"device_auth_id":"d","user_code":"ABCD-EFGH","interval":"4"}""")
                 }
                 1 -> throw HttpFailure(403)
                 2 -> {
-                    assertEquals("ABC", JSONObject(body!!).getString("user_code"))
+                    assertEquals("ABCD-EFGH", JSONObject(body!!).getString("user_code"))
                     JSONObject("""{"authorization_code":"a+b","code_verifier":"c"}""")
                 }
                 3 -> {
@@ -38,6 +38,7 @@ class CodexTest {
             }
         }
         val code = api.start()
+        assertEquals("ABCD-EFGH", code.code)
         assertEquals(4L, code.interval)
         assertNull(api.poll(code))
         store.save(api.poll(code)!!)

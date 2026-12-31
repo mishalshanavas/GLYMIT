@@ -6,9 +6,12 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -190,15 +193,19 @@ internal fun AppUpdates(updates: AppUpdateState) {
 
     ListItem(
         headlineContent = { Text("App version ${BuildConfig.VERSION_NAME}") },
-        supportingContent = (status ?: updates.status)?.let { message -> { Text(message) } }
+        supportingContent = (status ?: updates.status)?.let { message -> { Text(message) } },
+        leadingContent = { SettingIcon(Icons.Default.Info) },
+        colors = settingsRowColors()
     )
     val ready = !busy && !updates.checking
-    TextButton(enabled = ready, onClick = {
+    SettingsDivider()
+    SettingsAction("Check for updates", Icons.Default.Refresh, enabled = ready) {
         status = null
         scope.launch { updates.check() }
-    }) { Text("Check for updates") }
+    }
     updates.release?.let { update ->
-        TextButton(enabled = ready, onClick = {
+        SettingsDivider()
+        SettingsAction("Download and install", Icons.Default.KeyboardArrowDown, enabled = ready) {
             if (context.packageManager.canRequestPackageInstalls()) {
                 install(update)
             } else {
@@ -210,6 +217,6 @@ internal fun AppUpdates(updates: AppUpdateState) {
                     busy = false
                 }
             }
-        }) { Text("Download and install") }
+        }
     }
 }
