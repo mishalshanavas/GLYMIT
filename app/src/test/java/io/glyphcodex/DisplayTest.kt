@@ -38,6 +38,13 @@ class DisplayTest {
         assertEquals("Resets in 1d 3h", resetLabel(97300, 100))
     }
 
+    @Test fun exhaustedQuotaCountsDownInSeconds() {
+        assertEquals("Resets in 1d 3h 0m 1s", resetLabel(97301, 100, showSeconds = true))
+        assertEquals("Resets in 1m 0s", resetLabel(160, 100, showSeconds = true))
+        assertEquals("Resets in 59s", resetLabel(160, 101, showSeconds = true))
+        assertEquals("Resetting…", resetLabel(160, 160, showSeconds = true))
+    }
+
     @Test fun onlyLockCpuForUsableLightsWhenScreenIsOffAndSensorNeedsIt() {
         assertEquals(true, needsCpu(1, false, false))
         assertEquals(false, needsCpu(0, false, false))

@@ -86,29 +86,51 @@ private val typography = Typography(
 internal val PanelShape = RoundedCornerShape(24.dp)
 
 @Composable
-fun Screen(model: Dashboard, strip: GlyphStrip, sensor: Boolean, flipped: Boolean) {
+internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState) {
+    var showUpdateSettings by rememberSaveable { mutableStateOf(false) }
     if (flipped) {
         Box(Modifier.fillMaxSize().background(Color.Black))
         return
     }
     val settings = model.page == Page.Accounts
-    val closeSettings = { model.select(model.manualPage) }
+    val closeSettings = {
+        showUpdateSettings = false
+        model.select(model.manualPage)
+    }
     BackHandler(settings || model.code != null) {
         if (model.code != null) model.cancelLogin() else closeSettings()
     }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, typography = typography) {
+        val update = updates.release
+        if (updates.startupPrompt && update != null && model.code == null) {
+            AlertDialog(
+                onDismissRequest = updates::dismissPrompt,
+                title = { Text("GLYMIT update available") },
+                text = { Text("GLYMIT ${update.version} is ready to download.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        updates.dismissPrompt()
+                        showUpdateSettings = true
+                        model.select(Page.Accounts)
+                    }) { Text("View update") }
+                },
+                dismissButton = {
+                    TextButton(onClick = updates::dismissPrompt) { Text("Later") }
+                }
+            )
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
                     model.code != null -> Login(model)
                     settings -> {
                         Header(model, closeSettings)
-                        Accounts(model, strip, sensor)
+                        Accounts(model, updates, showUpdateSettings)
                     }
                     else -> {
                         Header(model) { model.select(Page.Accounts) }
                         if (model.signedIn && !model.expired) {
-                            Allowances(model, strip)
+                            Allowances(model)
                         } else {
                             Welcome(model)
                         }
@@ -169,7 +191,7 @@ private fun Welcome(model: Dashboard) {
         Column(Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                if (model.expired) "Session expired" else "Connect to Codex",
+                if (model.busy) "Connecting…" else if (model.expired) "Session expired" else "Connect to Codex",
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(12.dp))
@@ -180,7 +202,10 @@ private fun Welcome(model: Dashboard) {
                 model.expired -> "Sign in again"
                 else -> "Sign in with ChatGPT"
             },
-                enabled = model.canRequest, onClick = model::connect)
+                enabled = !model.busy, onClick = model::connect)
+            if (model.accounts.size > 1) {
+                TextButton(onClick = { model.select(Page.Accounts) }) { Text("Switch account") }
+            }
             Spacer(Modifier.height(16.dp))
             Caption(model.error ?: "Sign-in grants Codex access. GLYMIT only checks usage and renews your session.")
         }
@@ -189,7 +214,7 @@ private fun Welcome(model: Dashboard) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
+private fun ColumnScope.Allowances(model: Dashboard) {
     val pages = listOf(Page.Daily, Page.Weekly)
     val pager = rememberPagerState(initialPage = pages.indexOf(model.manualPage)) { pages.size }
     val scope = rememberCoroutineScope()
@@ -207,7 +232,7 @@ private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
         }
     }
     HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
-        Usage(model, pages[index], strip) { navigate(1 - index) }
+        Usage(model, pages[index]) { navigate(1 - index) }
     }
     SecondaryTabRow(
         selectedTabIndex = pager.currentPage,
@@ -234,7 +259,7 @@ private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
 }
 
 @Composable
-private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: () -> Unit) {
+private fun Usage(model: Dashboard, page: Page, showOther: () -> Unit) {
     val window = model.window(page)
     val other = if (page == Page.Daily) Page.Weekly else Page.Daily
     Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(0f, -0.16f)) {
@@ -249,8 +274,11 @@ private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: ()
 
             val remaining = model.options[Option.Left]
             val amount = window.amount(remaining)
+            val limitReached = window.used >= 100.0
+            val strip = model.strip
             val status = when {
                 model.error != null -> model.error
+                strip == null -> null
                 !model.enabled -> "Glyph monitoring is off"
                 !strip.ready -> strip.status
                 model.monitoredPage != page -> "Glyph follows ${model.title(model.monitoredPage)}"
@@ -258,14 +286,27 @@ private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: ()
             }
 
             Text(
-                if (remaining) "Quota remaining" else "Quota used",
+                when {
+                    limitReached -> "Quota limit reached"
+                    remaining -> "Quota remaining"
+                    else -> "Quota used"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             QuotaValue(amount)
-            Meter(amount, strip.segments)
+            if (strip == null) {
+                LinearProgressIndicator(
+                    progress = { amount.toFloat() / 100 },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant
+                )
+            } else {
+                Meter(amount, strip.segments)
+            }
             Spacer(Modifier.height(12.dp))
-            ResetTime(window, model.now)
+            ResetTime(window.reset, model.now, limitReached)
             if (status != null) {
                 DetailLine(status, Modifier.padding(top = 8.dp))
             }
@@ -318,9 +359,9 @@ private fun AllowancePlaceholder(model: Dashboard, page: Page, other: Page, show
 }
 
 @Composable
-private fun ResetTime(window: Window, now: Long) {
-    var exact by rememberSaveable { mutableStateOf(false) }
-    if (window.reset == null) {
+private fun ResetTime(reset: Long?, now: Long, limitReached: Boolean) {
+    var exact by rememberSaveable(limitReached) { mutableStateOf(false) }
+    if (reset == null) {
         DetailLine("Reset time unavailable", Modifier.padding(vertical = 12.dp))
     } else {
         TextButton(
@@ -329,7 +370,7 @@ private fun ResetTime(window: Window, now: Long) {
             contentPadding = PaddingValues(end = 12.dp)
         ) {
             DetailLine(
-                if (exact) exactTime(window.reset) else resetLabel(window.reset, now),
+                if (exact) exactTime(reset) else resetLabel(reset, now, limitReached),
                 Modifier.weight(1f, fill = false)
             )
             Spacer(Modifier.width(6.dp))
@@ -372,12 +413,18 @@ private fun Meter(amount: Double, segments: Int) {
     }
 }
 
-internal fun resetLabel(reset: Long?, now: Long): String {
+internal fun resetLabel(reset: Long?, now: Long, showSeconds: Boolean = false): String {
     val seconds = (reset ?: return "Reset time unavailable") - now
     if (seconds <= 0) return "Resetting…"
     val minutes = seconds / 60 % 60
     val hours = seconds / 3600 % 24
     val duration = when {
+        showSeconds -> buildString {
+            if (seconds >= 86400) append("${seconds / 86400}d ")
+            if (seconds >= 3600) append("${hours}h ")
+            if (seconds >= 60) append("${minutes}m ")
+            append("${seconds % 60}s")
+        }
         seconds >= 86400 -> "${seconds / 86400}d ${hours}h"
         seconds >= 3600 -> "${hours}h ${minutes}m"
         seconds >= 60 -> "${minutes}m"

@@ -3,18 +3,18 @@ package io.glyphcodex
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.Base64
 
 class CodexTest {
     private val store = object : SessionStore {
         var saved: Session? = null
         override fun load() = saved
         override fun save(session: Session) { saved = session }
-        override fun clear() { saved = null }
     }
 
     @Test fun deviceLoginAndRead() {
         var calls = 0
-        val api = Codex(store) { url, body, session ->
+        val api = Codex { url, body, session ->
             when (calls++) {
                 0 -> {
                     assertTrue(url.endsWith("/usercode"))
@@ -39,15 +39,15 @@ class CodexTest {
         }
         val code = api.start()
         assertEquals(4L, code.interval)
-        assertFalse(api.poll(code))
-        assertTrue(api.poll(code))
-        assertEquals(10, api.read().windows.single().lights(20))
+        assertNull(api.poll(code))
+        store.save(api.poll(code)!!)
+        assertEquals(10, api.read(store).windows.single().lights(20))
         assertEquals(5, calls)
     }
 
     @Test fun rotatesBeforeRetry() {
         store.save(Session("expired", "refresh", "workspace"))
-        val api = Codex(store) { _, body, session ->
+        val api = Codex { _, body, session ->
             when (session?.access) {
                 "expired" -> throw HttpFailure(401)
                 null -> {
@@ -62,19 +62,19 @@ class CodexTest {
                 }
             }
         }
-        api.read()
+        api.read(store)
     }
 
     @Test(expected = LoginRequired::class)
     fun missingLoginNeverMakesARequest() {
-        Codex(store) { _, _, _ -> error("Unexpected request") }.read()
+        Codex { _, _, _ -> error("Unexpected request") }.read(store)
     }
 
     @Test fun networkErrorsDontRotateTokens() {
         store.save(Session("a", "r", null))
         var calls = 0
-        val api = Codex(store) { _, _, _ -> calls++; throw HttpFailure(429) }
-        assertThrows(HttpFailure::class.java) { api.read() }
+        val api = Codex { _, _, _ -> calls++; throw HttpFailure(429) }
+        assertThrows(HttpFailure::class.java) { api.read(store) }
         assertEquals(1, calls)
     }
 
@@ -82,15 +82,40 @@ class CodexTest {
         for (status in listOf(400, 401, 200)) {
             store.save(Session("expired", "r", null))
             var calls = 0
-            val api = Codex(store) { _, _, session ->
+            val api = Codex { _, _, session ->
                 calls++
                 if (session != null) throw HttpFailure(401)
                 if (status != 200) throw HttpFailure(status)
                 JSONObject("""{"access_token":"rejected"}""")
             }
-            assertThrows(LoginRequired::class.java) { api.read() }
+            assertThrows(LoginRequired::class.java) { api.read(store) }
             assertEquals(if (status == 200) 3 else 2, calls)
         }
+    }
+
+    @Test fun recoversIdentityFromAccessTokenAndPreservesItOnRotation() {
+        val claims = """{
+            "https://api.openai.com/auth":{"chatgpt_account_id":"team","chatgpt_user_id":"member"},
+            "https://api.openai.com/profile":{"email":"member@example.com"}
+        }"""
+        val token = "header.${Base64.getUrlEncoder().encodeToString(claims.toByteArray())}.signature"
+        val original = sessionFrom(JSONObject().put("access_token", token).put("refresh_token", "r"))
+        assertEquals(Session(token, "r", "team", "member", "member@example.com"), original)
+        val rotated = sessionFrom(JSONObject().put("access_token", "rotated"), original)
+        assertEquals(original.copy(access = "rotated"), rotated)
+    }
+
+    @Test fun rejectsRenewalForADifferentWorkspaceBeforeSaving() {
+        val original = Session("expired", "r", "personal", "member")
+        store.save(original)
+        val claims = """{"https://api.openai.com/auth":{"chatgpt_account_id":"team"}}"""
+        val token = "header.${Base64.getUrlEncoder().encodeToString(claims.toByteArray())}.signature"
+        val api = Codex { _, _, session ->
+            if (session != null) throw HttpFailure(401)
+            JSONObject().put("access_token", token)
+        }
+        assertThrows(LoginRequired::class.java) { api.read(store) }
+        assertEquals(original, store.load())
     }
 
     @Test fun rateLimitUsesBoundedRetryDelay() {

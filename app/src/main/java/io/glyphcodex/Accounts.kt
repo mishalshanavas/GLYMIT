@@ -28,66 +28,79 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun Accounts(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
-    var confirm by rememberSaveable { mutableStateOf(false) }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Sign out of GLYMIT?") },
-            text = { Text("This removes your saved session and alert records from this phone.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = false
-                    model.signOut()
-                }) { Text("Sign out") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
-        )
+internal fun Accounts(model: Dashboard, updates: AppUpdateState, showUpdateSettings: Boolean) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(showUpdateSettings) {
+        if (showUpdateSettings) {
+            snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+            scroll.scrollTo(scroll.maxValue)
+        }
     }
     Column(
-        Modifier.widthIn(max = ScreenWidth).fillMaxSize().verticalScroll(rememberScrollState())
+        Modifier.widthIn(max = ScreenWidth).fillMaxSize().verticalScroll(scroll)
             .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
+        AccountSettings(model)
         if (model.signedIn && !model.expired) {
-            Preferences(model, strip, sensor)
+            Preferences(model)
         }
-        AccountSettings(model, onSignOut = { confirm = true })
+        SettingsSection("App updates") {
+            AppUpdates(updates)
+        }
     }
 }
 
 @Composable
-private fun AccountSettings(model: Dashboard, onSignOut: () -> Unit) {
-    val connected = model.signedIn && !model.expired
-    SettingsSection("Account") {
-        ListItem(
-            headlineContent = { Text("ChatGPT") },
-            supportingContent = {
-                Text(when {
-                    model.expired -> "Session expired"
-                    connected -> "Connected"
-                    else -> "Signed out"
-                })
+private fun AccountSettings(model: Dashboard) {
+    var signOutId by rememberSaveable { mutableStateOf<String?>(null) }
+    val pending = model.accounts.find { it.id == signOutId }
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { signOutId = null },
+            title = { Text("Sign out of GLYMIT?") },
+            text = { Text("Remove ${pending.label} and its alert records from this phone?") },
+            confirmButton = {
+                TextButton(enabled = !model.busy, onClick = {
+                    signOutId = null
+                    model.signOut(pending.id)
+                }) { Text("Sign out") }
             },
-            trailingContent = {
-                if (connected) {
-                    TextButton(onClick = onSignOut, enabled = !model.busy) { Text("Sign out") }
-                } else {
-                    TextButton(enabled = model.canRequest, onClick = model::connect) {
-                        Text(if (model.expired) "Sign in again" else "Sign in")
-                    }
-                }
-            }
+            dismissButton = { TextButton(onClick = { signOutId = null }) { Text("Cancel") } }
         )
-        if (model.expired) {
-            TextButton(
-                onClick = onSignOut, enabled = !model.busy,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            ) { Text("Sign out") }
+    }
+    SettingsSection("Accounts") {
+        model.accounts.forEach { account ->
+            val active = account.id == model.activeId
+            val expired = model.needsLogin(account)
+            ListItem(
+                headlineContent = { Text(account.label) },
+                supportingContent = {
+                    Text(when {
+                        active && expired -> "Active · Sign in required"
+                        expired -> "Sign in required"
+                        active -> "Active"
+                        else -> "Saved"
+                    })
+                },
+                trailingContent = {
+                    TextButton(enabled = !model.busy, onClick = {
+                        if (active) signOutId = account.id else model.switchAccount(account.id)
+                    }) { Text(if (active) "Sign out" else "Switch") }
+                }
+            )
         }
-        if (!connected) {
+        TextButton(enabled = !model.busy, onClick = model::connect) {
+            Text(when {
+                !model.signedIn -> "Sign in with ChatGPT"
+                model.expired -> "Sign in again"
+                else -> "Add account"
+            })
+        }
+        if (model.error != null || !model.signedIn) {
             Detail(
                 model.error ?: "Sign-in grants Codex access to fetch usage and renew your session.",
                 Modifier.padding(horizontal = 16.dp)
@@ -125,6 +138,10 @@ internal fun Login(model: Dashboard) {
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(12.dp))
+            if (model.signedIn) {
+                Caption("Choose the ChatGPT account you want to add in your browser.")
+                Spacer(Modifier.height(12.dp))
+            }
             Caption("Enter this code at auth.openai.com, then return here. Keep it private.")
             Spacer(Modifier.height(24.dp))
             Surface(shape = PanelShape) {
@@ -146,11 +163,11 @@ internal fun Login(model: Dashboard) {
 }
 
 @Composable
-private fun Preferences(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
+private fun Preferences(model: Dashboard) {
     val options = model.options
+    val strip = model.strip
     val context = LocalContext.current
     val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val supported = sensor && strip.supported
     val requestNotifications = {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notices.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -160,17 +177,13 @@ private fun Preferences(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
     var alertsOpen by rememberSaveable { mutableStateOf(false) }
     val alerts = listOf(Option.Early, Option.Late, Option.Reset)
 
-    SettingsSection("Glyph") {
-        val status = when {
-            !sensor -> "Motion sensor unavailable"
-            !strip.ready && (model.enabled || !supported) -> strip.status
-            else -> null
-        }
-        SettingSwitch("Glyph monitoring", model.enabled, status, enabled = supported) { enabled ->
-            model.enableMonitoring(enabled)
-            if (enabled) requestNotifications()
-        }
-        if (supported) {
+    if (strip != null) {
+        SettingsSection("Glyph") {
+            val status = if (model.enabled && !strip.ready) strip.status else null
+            SettingSwitch("Glyph monitoring", model.enabled, status) { enabled ->
+                model.enableMonitoring(enabled)
+                if (enabled) requestNotifications()
+            }
             SettingsAction("Brightness", model.brightness.name) { brightnessOpen = true }
             Preference(options, Option.Auto, "Show the window with the least quota left")
             Preference(options, Option.Saver, "Limit flip detection after 30 seconds locked")
@@ -184,7 +197,7 @@ private fun Preferences(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
         SettingsAction("Alerts", if (count == 0) "Off" else "$count enabled") { alertsOpen = true }
     }
 
-    if (brightnessOpen && supported) {
+    if (brightnessOpen && strip != null) {
         BrightnessDialog(
             selected = model.brightness,
             onSelect = {
@@ -261,13 +274,12 @@ private fun SettingSwitch(
     title: String,
     checked: Boolean,
     supporting: String? = null,
-    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit
 ) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = supporting?.let { { Text(it) } },
-        trailingContent = { Switch(checked, onCheckedChange = null, enabled = enabled) },
-        modifier = Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onToggle)
+        trailingContent = { Switch(checked, onCheckedChange = null) },
+        modifier = Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onToggle)
     )
 }

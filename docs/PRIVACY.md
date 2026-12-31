@@ -10,11 +10,12 @@ GLYMIT uses the session to read usage and renew credentials. It does not read ch
 
 ## Data on your phone
 
-- Credentials and the account identifier are encrypted using a key held by Android Keystore. The session file is stored outside Android backups.
-- Current percentages and reset times are kept in memory. The app saves settings and each allowance’s peak usage and reset timestamp locally to avoid repeated alerts. Signing out removes those alert records.
-- Orientation readings are processed on the phone to detect flips. The app does not save a movement history. It sends light levels to the Nothing system service.
+- Each account has a separate encrypted session outside Android backups. Android Keystore holds its key. The session includes credentials, account identifiers and the email address when provided. GLYMIT uses the email to identify the account in Settings.
+- A local index uses random identifiers to remember saved accounts and the active selection. Only the active account is polled. Switching clears the previous reading, lights and quota notifications.
+- Display settings are shared. Each account has separate peak usage and reset timestamps to avoid repeated alerts. Signing out removes that account’s records.
+- Only supported Nothing phones use orientation readings to detect flips during Glyph monitoring. The app processes motion on the phone, keeps no movement history and sends light levels to the Nothing system service.
 - Android may show notifications including usage thresholds and reset alerts if you allow them. GLYMIT has no permission to read other apps’ notifications. The rear bar can reveal approximate usage to nearby people while your screen is locked.
 
 ## Your controls
 
-Disable monitoring in Settings or Quick Settings to stop background polling, motion detection and light control. Opening the dashboard still refreshes usage. Sign out in Settings to remove the local session and clear usage from the app. This does not revoke sessions elsewhere. Clearing app storage also removes local preferences.
+On supported Nothing phones, disable Glyph monitoring in Settings or Quick Settings to stop background polling, motion detection and light control. On all phones, the dashboard refreshes usage while open. Sign out in Settings to remove the active session from this phone. Other saved accounts and sessions elsewhere stay signed in. Clearing app storage removes all local sessions and preferences.
