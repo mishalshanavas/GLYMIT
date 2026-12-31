@@ -55,6 +55,9 @@ internal fun Accounts(model: Dashboard, strip: GlyphStrip, sensor: Boolean) {
             Preferences(model, strip, sensor)
         }
         AccountSettings(model, onSignOut = { confirm = true })
+        SettingsSection("App updates") {
+            AppUpdates()
+        }
     }
 }
 
