@@ -18,7 +18,7 @@
   &nbsp;·&nbsp; <a href="docs/ROADMAP.md">Roadmap</a>
 </p>
 
-**Flip your phone to see how much Codex usage you have left.** GLYMIT is an open-source Android app that turns the rear Glyph strip on a Nothing Phone into a meter for your short-term or weekly allowance.
+**Check your Codex quota on Android.** GLYMIT shows your short-term and weekly allowances, reset times and saved accounts. On supported Nothing phones, you can also flip the phone to see your quota on the rear Glyph strip.
 
 With **75% left**, the Phone (2a) lights up **18 of 24 segments** on the upper-left arc. The bar shrinks as you use Codex and goes dark when you reach your limit. GLYMIT checks your allowance directly from the phone, even with your laptop closed.
 
@@ -27,6 +27,10 @@ With **75% left**, the Phone (2a) lights up **18 of 24 segments** on the upper-l
 </p>
 
 ## Supported phones
+
+The dashboard works on Android 14 and later. On phones without supported Glyph hardware, GLYMIT refreshes usage while the app is open. You can enable quota alerts in Settings.
+
+The following phones support the optional Glyph display.
 
 | Nothing Phone | Glyph segments |
 | --- | ---: |
@@ -37,9 +41,9 @@ The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16
 
 ## Getting started
 
-1. Turn on **Glyph Interface** in your phone settings and install [GLYMIT.apk](https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk). You can find the checksum alongside the APK on the [release page](https://github.com/mishalshanavas/GLYMIT/releases/latest).
+1. Install [GLYMIT.apk](https://github.com/mishalshanavas/GLYMIT/releases/latest/download/GLYMIT.apk). You can find the checksum alongside the APK on the [release page](https://github.com/mishalshanavas/GLYMIT/releases/latest).
 2. Tap **Sign in with ChatGPT**. Follow the link to OpenAI in your browser, enter the code shown on your phone and return to GLYMIT. You may need to enable device-code sign-in in ChatGPT’s security settings.
-3. Swipe to your short window or **Weekly**. Leave the app or lock your phone, then set it face down for half a second. Lift it to clear the lights.
+3. Swipe to your short window or **Weekly**. To use the lights on a supported Nothing phone, enable **Glyph Interface** in your phone settings. Set the phone face down for half a second and lift it to clear the lights.
 
 > [!IMPORTANT]
 > Device sign-in grants a Codex session with broader permissions than viewing usage. Only approve a code you requested on a build you trust. GLYMIT uses the session to read usage and renew credentials. Read the [privacy notice](docs/PRIVACY.md) before signing in.
@@ -47,6 +51,16 @@ The Phone (2a) is the model tested on hardware so far. GLYMIT targets Android 16
 ## Make it yours
 
 Tap the gear icon to open **Settings**. The app remembers your last usage tab when you return.
+
+### Switch accounts
+
+In **Settings → Accounts**, tap **Add account** and approve the device code with the ChatGPT account you want to use. GLYMIT selects it automatically. Tap **Switch** beside a saved account to load its quota. Only the active account supplies usage, alerts and the Glyph display.
+
+**Sign out** removes the active session and its alert history from this phone. GLYMIT selects another saved account if one is available. Display and monitoring preferences apply to all accounts.
+
+### Display and monitoring
+
+**Show remaining** and **Alerts** are available on all phones. Glyph controls appear only on supported devices.
 
 | Setting | What it does |
 | --- | --- |
@@ -74,7 +88,7 @@ GLYMIT is a native Kotlin app built with Jetpack Compose and [Nothing’s Glyph 
 
 The client follows the open-source Codex [device login](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/login/src/device_code_auth.rs) and [usage requests](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/backend-client/src/client/rate_limit_resets.rs). These internal interfaces can change or reject third-party access. GLYMIT uses the percentages returned for your primary and secondary account limits.
 
-Android Keystore protects the local session. **Settings → Sign out** removes it from your phone and clears alert records. Other sessions stay signed in.
+Android Keystore protects each saved session with a separate key. GLYMIT remembers the active account across restarts.
 
 ## Build from source
 

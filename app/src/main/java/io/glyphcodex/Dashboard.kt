@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.edit
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,16 +18,18 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 
-class Dashboard(app: Application) {
+class Dashboard(app: Application, val strip: GlyphStrip?) {
     private val scope = MainScope()
-    private val vault = Vault(app)
-    private val client = Codex(vault)
+    private val store = AccountStore(Vault(app))
+    private val client = Codex()
     private val preferences = app.getSharedPreferences("display", 0)
     private var job: Job? = null
     private var active = false
     private var nextRead = 0L
-    var signedIn by mutableStateOf(vault.exists())
-        private set
+    private var state by mutableStateOf(AccountsState())
+    internal val accounts get() = state.accounts
+    val activeId get() = state.active
+    val signedIn get() = activeId != null
     var reading by mutableStateOf<Reading?>(null)
         private set
     var page by mutableStateOf(if (preferences.getLong("window", 18000) == 604800L) Page.Weekly else Page.Daily)
@@ -37,9 +40,10 @@ class Dashboard(app: Application) {
         private set
     var busy by mutableStateOf(false)
         private set
-    var expired by mutableStateOf(false)
-        private set
-    private var blockedUntil = 0L
+    private val expiredIds = mutableStateMapOf<String, Boolean>()
+    internal fun needsLogin(account: Account) = account.unavailable || account.id in expiredIds
+    val expired get() = accounts.any { it.id == activeId && needsLogin(it) }
+    private val blockedUntil = mutableMapOf<String, Long>()
     var rateLimited by mutableStateOf(false)
         private set
     val canRequest get() = !busy && !rateLimited
@@ -68,10 +72,12 @@ class Dashboard(app: Application) {
         preferences.edit { putBoolean("monitoring", value) }
     }
 
-    val monitoring get() = monitoringAllowed(enabled, signedIn, expired, code != null)
+    val monitoring get() = strip != null && monitoringAllowed(enabled, signedIn, expired, code != null)
 
     var now by mutableLongStateOf(System.currentTimeMillis() / 1000)
         private set
+
+    internal val initialLoad = runTask { activate(withContext(Dispatchers.IO) { store.open() }) }
 
     fun select(tab: Page) {
         if (tab == page) return
@@ -94,15 +100,17 @@ class Dashboard(app: Application) {
     fun tick(tracking: Boolean = false) {
         now = System.currentTimeMillis() / 1000
         val elapsed = SystemClock.elapsedRealtime()
-        if (rateLimited && elapsed >= blockedUntil) {
+        val id = activeId
+        if (id != null && rateLimited && elapsed >= blockedUntil.getOrDefault(id, 0L)) {
+            blockedUntil.remove(id)
             rateLimited = false
             error = null
         }
         if ((active || tracking) && signedIn && !expired && canRequest && elapsed >= nextRead) refresh()
     }
 
-    private fun runTask(block: suspend () -> Unit) {
-        if (busy) return
+    private fun runTask(requestAccount: String? = null, block: suspend () -> Unit): Job? {
+        if (busy) return null
         busy = true
         error = null
         job = scope.launch {
@@ -111,12 +119,12 @@ class Dashboard(app: Application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is LoginRequired) {
-                    expired = true
-                    reading = null
+                if (e is LoginRequired && requestAccount != null) {
+                    expiredIds[requestAccount] = true
+                    clearReading()
                 }
                 error = when (e) {
-                    is LoginRequired -> "Sign in again to resume monitoring."
+                    is LoginRequired -> "Sign in again to refresh your quota."
                     is HttpFailure -> when (e.status) {
                         429 -> "Too many requests. Try again in a few minutes."
                         401, 403 -> "Access denied. Check your ChatGPT sign-in and device code settings."
@@ -126,8 +134,8 @@ class Dashboard(app: Application) {
                     is IOException -> "Connection failed. Check your network and retry."
                     else -> "Cannot access the saved session. Try signing out and reconnecting."
                 }
-                if (e is HttpFailure && e.status == 429) {
-                    blockedUntil = SystemClock.elapsedRealtime() + e.retryDelayMs
+                if (e is HttpFailure && e.status == 429 && requestAccount != null) {
+                    blockedUntil[requestAccount] = SystemClock.elapsedRealtime() + e.retryDelayMs
                     rateLimited = true
                 }
             } finally {
@@ -135,53 +143,79 @@ class Dashboard(app: Application) {
                 busy = false
             }
         }
+        return job
     }
 
-    fun connect() = runTask {
-        if (rateLimited) return@runTask
+    fun connect() {
+        runTask { login() }
+    }
+
+    private suspend fun login() {
         val device = withContext(Dispatchers.IO) { client.start() }
         code = device.code
         val expires = SystemClock.elapsedRealtime() + 900_000
         while (SystemClock.elapsedRealtime() < expires) {
             delay(device.interval * 1000)
             if (!active) continue
-            if (withContext(Dispatchers.IO) { client.poll(device) }) {
-                if (expired) options.clear()
-                if (page == Page.Accounts) select(manualPage)
-                signedIn = true
-                expired = false
-                nextRead = 0
-                return@runTask
-            }
+            val session = withContext(Dispatchers.IO) { client.poll(device) } ?: continue
+            // The exchange succeeded. Finish the local commit before allowing another action.
+            code = null
+            clearReading()
+            val result = withContext(Dispatchers.IO) { store.add(session) }
+            result.active?.let { expiredIds.remove(it) }
+            activate(result)
+            select(manualPage)
+            return
         }
         error = "Code expired. Start sign-in again."
     }
 
     fun cancelLogin() {
         if (code == null) return
-        val pending = job
-        scope.launch {
-            pending?.cancel()
-            pending?.join()
-            // A code exchange may already have finished while Cancel was tapped.
-            signedIn = vault.exists()
+        job?.cancel()
+    }
+
+    fun refresh() {
+        val id = activeId ?: return
+        if (expired || rateLimited) return
+        runTask(id) {
+            nextRead = nextRefresh(SystemClock.elapsedRealtime())
+            val result = withContext(Dispatchers.IO) { client.read(store.session(id)) }
+            reading = result
+            options.record(id, result, monitoring)
+            now = System.currentTimeMillis() / 1000
+            if (result.windows.isEmpty()) error = "No percentage limits were returned for this account."
         }
     }
 
-    fun refresh() = runTask {
-        if (!signedIn || expired || rateLimited) return@runTask
-        nextRead = nextRefresh(SystemClock.elapsedRealtime())
-        reading = withContext(Dispatchers.IO) { client.read() }.also(options::record)
-        now = System.currentTimeMillis() / 1000
-        if (reading?.windows.isNullOrEmpty()) error = "No percentage limits were returned for this account."
+    private fun clearReading() {
+        reading = null
+        options.clearAlerts()
+        strip?.off()
+        nextRead = 0
     }
 
-    fun signOut() = runTask {
-        withContext(Dispatchers.IO) { vault.clear() }
-        expired = false
-        options.clear()
-        signedIn = false
-        reading = null
-        nextRead = 0
+    private fun activate(result: AccountsState) {
+        state = result
+        val until = result.active?.let { blockedUntil[it] } ?: 0L
+        rateLimited = until > SystemClock.elapsedRealtime()
+        if (rateLimited) error = "Too many requests. Try again in a few minutes."
+    }
+
+    fun switchAccount(id: String) = runTask {
+        if (id == activeId) return@runTask
+        clearReading()
+        activate(withContext(Dispatchers.IO) { store.select(id) })
+        select(manualPage)
+    }
+
+    fun signOut(id: String) = runTask {
+        val current = id == activeId
+        if (current) clearReading()
+        val result = withContext(Dispatchers.IO) { store.remove(id) }
+        expiredIds.remove(id)
+        blockedUntil.remove(id)
+        if (current) activate(result) else state = result
+        options.removeHistory(id)
     }
 }

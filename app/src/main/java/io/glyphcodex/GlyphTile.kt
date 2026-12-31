@@ -9,22 +9,53 @@ import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class GlyphTile : TileService() {
     private val app get() = application as GlyphApp
+    private val scope = MainScope()
+    private var listening = false
 
     override fun onStartListening() {
         super.onStartListening()
-        display(app.running && app.model.monitoring)
+        if (app.strip == null) {
+            qsTile?.apply {
+                state = Tile.STATE_UNAVAILABLE
+                subtitle = null
+                updateTile()
+            }
+            return
+        }
+        listening = true
+        scope.launch {
+            app.model.initialLoad?.join()
+            if (listening) display(app.running && app.model.monitoring)
+        }
+    }
+
+    override fun onStopListening() {
+        listening = false
+        super.onStopListening()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onClick() {
         super.onClick()
-        if (isLocked) unlockAndRun { toggle() } else toggle()
+        if (app.strip == null) return
+        scope.launch {
+            app.model.initialLoad?.join()
+            if (isLocked) unlockAndRun { toggle() } else toggle()
+        }
     }
 
     private fun toggle() {
-        if (!app.model.signedIn || app.model.expired) {
+        if (!app.model.signedIn || app.model.expired || app.model.code != null) {
             openApp()
             return
         }
@@ -39,7 +70,6 @@ class GlyphTile : TileService() {
     private fun display(active: Boolean) {
         val tile = qsTile ?: return
         tile.state = when {
-            !app.strip.supported || app.motion == null -> Tile.STATE_UNAVAILABLE
             active -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }

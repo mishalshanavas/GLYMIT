@@ -86,7 +86,7 @@ private val typography = Typography(
 internal val PanelShape = RoundedCornerShape(24.dp)
 
 @Composable
-internal fun Screen(model: Dashboard, strip: GlyphStrip, sensor: Boolean, flipped: Boolean, updates: AppUpdateState) {
+internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState) {
     var showUpdateSettings by rememberSaveable { mutableStateOf(false) }
     if (flipped) {
         Box(Modifier.fillMaxSize().background(Color.Black))
@@ -125,12 +125,12 @@ internal fun Screen(model: Dashboard, strip: GlyphStrip, sensor: Boolean, flippe
                     model.code != null -> Login(model)
                     settings -> {
                         Header(model, closeSettings)
-                        Accounts(model, strip, sensor, updates, showUpdateSettings)
+                        Accounts(model, updates, showUpdateSettings)
                     }
                     else -> {
                         Header(model) { model.select(Page.Accounts) }
                         if (model.signedIn && !model.expired) {
-                            Allowances(model, strip)
+                            Allowances(model)
                         } else {
                             Welcome(model)
                         }
@@ -191,7 +191,7 @@ private fun Welcome(model: Dashboard) {
         Column(Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                if (model.expired) "Session expired" else "Connect to Codex",
+                if (model.busy) "Connecting…" else if (model.expired) "Session expired" else "Connect to Codex",
                 Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(12.dp))
@@ -202,7 +202,10 @@ private fun Welcome(model: Dashboard) {
                 model.expired -> "Sign in again"
                 else -> "Sign in with ChatGPT"
             },
-                enabled = model.canRequest, onClick = model::connect)
+                enabled = !model.busy, onClick = model::connect)
+            if (model.accounts.size > 1) {
+                TextButton(onClick = { model.select(Page.Accounts) }) { Text("Switch account") }
+            }
             Spacer(Modifier.height(16.dp))
             Caption(model.error ?: "Sign-in grants Codex access. GLYMIT only checks usage and renews your session.")
         }
@@ -211,7 +214,7 @@ private fun Welcome(model: Dashboard) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
+private fun ColumnScope.Allowances(model: Dashboard) {
     val pages = listOf(Page.Daily, Page.Weekly)
     val pager = rememberPagerState(initialPage = pages.indexOf(model.manualPage)) { pages.size }
     val scope = rememberCoroutineScope()
@@ -229,7 +232,7 @@ private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
         }
     }
     HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { index ->
-        Usage(model, pages[index], strip) { navigate(1 - index) }
+        Usage(model, pages[index]) { navigate(1 - index) }
     }
     SecondaryTabRow(
         selectedTabIndex = pager.currentPage,
@@ -256,7 +259,7 @@ private fun ColumnScope.Allowances(model: Dashboard, strip: GlyphStrip) {
 }
 
 @Composable
-private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: () -> Unit) {
+private fun Usage(model: Dashboard, page: Page, showOther: () -> Unit) {
     val window = model.window(page)
     val other = if (page == Page.Daily) Page.Weekly else Page.Daily
     Box(Modifier.fillMaxSize(), contentAlignment = BiasAlignment(0f, -0.16f)) {
@@ -272,8 +275,10 @@ private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: ()
             val remaining = model.options[Option.Left]
             val amount = window.amount(remaining)
             val limitReached = window.used >= 100.0
+            val strip = model.strip
             val status = when {
                 model.error != null -> model.error
+                strip == null -> null
                 !model.enabled -> "Glyph monitoring is off"
                 !strip.ready -> strip.status
                 model.monitoredPage != page -> "Glyph follows ${model.title(model.monitoredPage)}"
@@ -290,7 +295,16 @@ private fun Usage(model: Dashboard, page: Page, strip: GlyphStrip, showOther: ()
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             QuotaValue(amount)
-            Meter(amount, strip.segments)
+            if (strip == null) {
+                LinearProgressIndicator(
+                    progress = { amount.toFloat() / 100 },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    trackColor = MaterialTheme.colorScheme.outlineVariant
+                )
+            } else {
+                Meter(amount, strip.segments)
+            }
             Spacer(Modifier.height(12.dp))
             ResetTime(window.reset, model.now, limitReached)
             if (status != null) {

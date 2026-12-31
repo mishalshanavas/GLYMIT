@@ -28,4 +28,4 @@ Original proposals. Version 0.7 implements items 1, 2, 3, 5, 6, 7 and 9 with det
 
 14. **Connection status.** Show when the last request succeeded, whether monitoring is running, and the next allowed retry time. Keep account identifiers and tokens out of the status screen.
 15. **Local history.** Offer an opt-in seven-day chart stored only on the phone. Mark gaps and resets explicitly, never infer token counts, and clear history on sign-out.
-16. **Multiple accounts.** Switch between personal and work sessions with separate encrypted storage. Clear the old account’s lights and cached reading before switching.
+16. **Multiple accounts.** Implemented in Settings. Switch between personal and work sessions with separate encrypted storage. GLYMIT clears the old account’s lights and cached reading before switching.

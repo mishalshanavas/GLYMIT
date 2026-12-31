@@ -1,9 +1,9 @@
 package io.glyphcodex
 
 import android.app.Application
+import android.content.ComponentName
 import android.content.Intent
-import android.hardware.Sensor
-import android.hardware.SensorManager
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
@@ -19,22 +19,26 @@ import kotlinx.coroutines.launch
 
 // The activity and the locked session must use the same SDK connection and quota reader.
 class GlyphApp : Application() {
-    val model by lazy { Dashboard(this) }
-    val strip by lazy { GlyphStrip(this) }
-    val motion by lazy {
-        val sensors = getSystemService(SensorManager::class.java)
-        sensors.getDefaultSensor(Sensor.TYPE_GRAVITY, true)
-            ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true)
-            ?: sensors.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            ?: sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-    }
+    val strip by lazy { GlyphStrip.create(this) }
+    val model by lazy { Dashboard(this, strip) }
     var showing = false
     var running by mutableStateOf(false)
     var down by mutableStateOf(false)
 
+    override fun onCreate() {
+        super.onCreate()
+        val tile = ComponentName(this, GlyphTile::class.java)
+        val state = if (strip != null) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        if (packageManager.getComponentEnabledSetting(tile) != state) {
+            packageManager.setComponentEnabledSetting(tile, state, PackageManager.DONT_KILL_APP)
+        }
+    }
+
     fun syncMonitoring(): Boolean {
+        val strip = strip ?: return false
         val intent = Intent(this, GlyphService::class.java)
-        if (!model.monitoring || motion == null || !strip.supported) {
+        if (!model.monitoring) {
             strip.off()
             stopService(intent)
             return false
@@ -49,7 +53,7 @@ class GlyphApp : Application() {
     }
 
     fun releaseIfIdle() {
-        if (!showing && !running) strip.release()
+        if (!showing && !running) strip?.release()
     }
 }
 
@@ -77,24 +81,26 @@ class MainActivity : ComponentActivity() {
                 else window.clearFlags(LayoutParams.FLAG_SECURE)
                 onDispose { }
             }
-            LaunchedEffect(resumed, model.monitoring) {
-                if (resumed && !app.syncMonitoring() && model.monitoring && app.strip.supported) {
-                    Toast.makeText(this@MainActivity, "Could not start Glyph monitoring", Toast.LENGTH_LONG).show()
+            val flipped = resumed && app.down && model.monitoring && !secure
+            if (app.strip != null) {
+                LaunchedEffect(resumed, model.monitoring) {
+                    if (resumed && !app.syncMonitoring() && model.monitoring) {
+                        Toast.makeText(this@MainActivity, "Could not start Glyph monitoring", Toast.LENGTH_LONG).show()
+                    }
+                }
+                LaunchedEffect(flipped) {
+                    val systemBars = WindowInsets.Type.systemBars()
+                    if (flipped) window.insetsController?.hide(systemBars) else window.insetsController?.show(systemBars)
                 }
             }
-            val flipped = resumed && app.down && model.monitoring && !secure
-            LaunchedEffect(flipped) {
-                val systemBars = WindowInsets.Type.systemBars()
-                if (flipped) window.insetsController?.hide(systemBars) else window.insetsController?.show(systemBars)
-            }
-            Screen(model, app.strip, app.motion != null, flipped, updates)
+            Screen(model, flipped, updates)
         }
     }
 
     override fun onStart() {
         super.onStart()
         app.showing = true
-        app.strip.bind()
+        app.strip?.bind()
         lifecycleScope.launch { updates.check(automatic = true) }
     }
 

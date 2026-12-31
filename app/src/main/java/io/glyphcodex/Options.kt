@@ -34,11 +34,12 @@ enum class Option(val title: String, val initial: Boolean = false) {
 
 class Options(private val app: Application) {
     private val prefs = app.getSharedPreferences("options",0)
-    private val data = app.getSharedPreferences("quota", 0)
+    private fun historyName(id: String) = if (id == LEGACY_ACCOUNT) "quota" else "quota_$id"
 
     init {
         // Remove the retired history chart and preferences when upgrading.
-        if (data.contains("days")) data.edit { remove("days") }
+        val legacy = app.getSharedPreferences("quota", 0)
+        if (legacy.contains("days")) legacy.edit { remove("days") }
         if (prefs.contains("History") || prefs.contains("Pocket")) {
             prefs.edit {
                 remove("History")
@@ -58,13 +59,17 @@ class Options(private val app: Application) {
     }
     var blinkUntil = 0L
     private val notices = app.getSystemService(NotificationManager::class.java)
-    fun clear() {
-        data.edit { clear() }
+    fun clearAlerts() {
         blinkUntil = 0
         notices.cancel(20)
         notices.cancel(21)
     }
-    fun record(reading: Reading) {
+    fun removeHistory(id: String) {
+        app.deleteSharedPreferences(historyName(id))
+    }
+
+    fun record(id: String, reading: Reading, pulseEnabled: Boolean) {
+        val data = app.getSharedPreferences(historyName(id), 0)
         val now = reading.fetched
         val edit = data.edit()
         for (page in listOf(Page.Daily, Page.Weekly)) {
@@ -80,7 +85,7 @@ class Options(private val app: Application) {
             val threshold = listOf(95 to Option.Late,80 to Option.Early).firstOrNull {
                 this[it.second] && old >= 0 && old < it.first && used >= it.first
             }?.first
-            if (threshold != null) blinkUntil = now + 120
+            if (threshold != null && pulseEnabled) blinkUntil = now + 120
             val message = when {
                 threshold != null -> "$threshold% used"
                 reset && this[Option.Reset] -> "Allowance reset"

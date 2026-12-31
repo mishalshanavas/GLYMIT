@@ -29,7 +29,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keep the selected usage bar on Nothing's rear Glyph LEDs responsive to face-down orientation while other apps are open and during screen lock." />
         </service>
-        <service android:name=".GlyphTile" android:exported="true"
+        <service android:name=".GlyphTile" android:exported="true" android:enabled="false"
             android:label="GLYMIT" android:icon="@drawable/ic_glyph"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

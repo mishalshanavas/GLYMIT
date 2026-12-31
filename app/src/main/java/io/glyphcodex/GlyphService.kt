@@ -13,6 +13,7 @@ import kotlinx.coroutines.*
 
 class GlyphService : Service(), SensorEventListener {
     private val app get() = application as GlyphApp
+    private lateinit var strip: GlyphStrip
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val scope = MainScope()
     private val detector = FlipDetector()
@@ -27,6 +28,12 @@ class GlyphService : Service(), SensorEventListener {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val hardware = app.strip
+        if (hardware == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        strip = hardware
         if (intent?.action == STOP) {
             app.model.enableMonitoring(false)
             stopSelf()
@@ -45,20 +52,19 @@ class GlyphService : Service(), SensorEventListener {
             .setOngoing(true).setShowWhen(false).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
         startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        val sensor = app.motion
-        if (!app.model.monitoring || sensor == null || !app.strip.supported) {
+        if (!app.model.monitoring) {
             stopSelf()
             return START_NOT_STICKY
         }
         app.running = true
-        app.strip.bind()
+        strip.bind()
         registerReceiver(screenEvents, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
         }, RECEIVER_NOT_EXPORTED)
         registered = true
-        if (!getSystemService(SensorManager::class.java).registerListener(this, sensor, 100_000)) {
+        if (!getSystemService(SensorManager::class.java).registerListener(this, strip.motion, 100_000)) {
             app.model.enableMonitoring(false)
             stopSelf()
             return START_NOT_STICKY
@@ -84,9 +90,9 @@ class GlyphService : Service(), SensorEventListener {
 
     private fun availableLights(): Int {
         val model = app.model
-        if (!app.strip.ready || !model.monitoring) return 0
+        if (!strip.ready || !model.monitoring) return 0
         val value = model.window(model.monitoredPage) ?: return 0
-        return if (model.fresh(value)) value.segments(app.strip.segments, model.options[Option.Left]) else 0
+        return if (model.fresh(value)) value.segments(strip.segments, model.options[Option.Left]) else 0
     }
 
     private var lastFrame: Pair<Int, Brightness>? = null
@@ -102,11 +108,13 @@ class GlyphService : Service(), SensorEventListener {
         }
         if (count > 0 && app.model.options.blinkUntil > app.model.now && pulses?.isActive != true) {
             app.model.options.blinkUntil = 0
+            val account = app.model.activeId
             pulses = scope.launch {
                 repeat(3) {
-                    app.strip.off()
+                    strip.off()
                     delay(180)
-                    app.strip.show(count, frame.second.level, true)
+                    if (account != app.model.activeId || availableLights() == 0) return@launch
+                    strip.show(count, frame.second.level, true)
                     delay(240)
                 }
             }
@@ -115,8 +123,8 @@ class GlyphService : Service(), SensorEventListener {
         }
         if (!force && lastFrame == frame) return
         lastFrame = frame
-        if (count == 0) app.strip.off()
-        else app.strip.show(count, app.model.brightness.level, force)
+        if (count == 0) strip.off()
+        else strip.show(count, app.model.brightness.level, force)
     }
 
     private val screenEvents = object : BroadcastReceiver() {
@@ -135,7 +143,7 @@ class GlyphService : Service(), SensorEventListener {
         val time = SystemClock.elapsedRealtime()
         if (power.isInteractive) darkSince = 0L else if (darkSince == 0L) darkSince = time
         if ((app.model.options[Option.Saver] && darkSince != 0L && time - darkSince >= 30_000 && !app.down) ||
-            !needsCpu(available, power.isInteractive, app.motion?.isWakeUpSensor == true)) {
+            !needsCpu(available, power.isInteractive, strip.motion.isWakeUpSensor)) {
             releaseCpu()
             return
         }
@@ -168,11 +176,13 @@ class GlyphService : Service(), SensorEventListener {
     override fun onDestroy() {
         scope.cancel()
         releaseCpu()
-        if (registered) unregisterReceiver(screenEvents)
-        getSystemService(SensorManager::class.java).unregisterListener(this)
+        if (registered) {
+            unregisterReceiver(screenEvents)
+            getSystemService(SensorManager::class.java).unregisterListener(this)
+        }
         app.running = false
         app.down = false
-        app.strip.off()
+        app.strip?.off()
         app.releaseIfIdle()
         super.onDestroy()
     }

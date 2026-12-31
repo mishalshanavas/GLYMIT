@@ -19,12 +19,19 @@ class HttpFailure(val status: Int, retrySeconds: Long? = null) : IOException() {
 }
 class LoginRequired : IOException()
 data class DeviceCode(val id: String, val code: String, val interval: Long)
-data class Session(val access: String, val refresh: String, val account: String?)
+data class Session(
+    val access: String,
+    val refresh: String,
+    val account: String?,
+    val user: String? = null,
+    val email: String? = null
+) {
+    override fun toString() = "Session(redacted)"
+}
 
 interface SessionStore {
     fun load(): Session?
     fun save(session: Session)
-    fun clear()
 }
 
 fun interface Transport {
@@ -66,7 +73,7 @@ object Https : Transport {
     }
 }
 
-class Codex(private val store: SessionStore, private val http: Transport = Https) {
+class Codex(private val http: Transport = Https) {
     fun start(): DeviceCode {
         val reply = http.request("$DEVICE/usercode", JSONObject().put("client_id", CLIENT).toString(), null)
         return DeviceCode(
@@ -76,12 +83,12 @@ class Codex(private val store: SessionStore, private val http: Transport = Https
         )
     }
 
-    fun poll(device: DeviceCode): Boolean {
+    fun poll(device: DeviceCode): Session? {
         val request = JSONObject().put("device_auth_id", device.id).put("user_code", device.code)
         val grant = try {
             http.request("$DEVICE/token", request.toString(), null)
         } catch (e: HttpFailure) {
-            if (e.status == 403 || e.status == 404) return false
+            if (e.status == 403 || e.status == 404) return null
             throw e
         }
         val form = mapOf(
@@ -91,25 +98,10 @@ class Codex(private val store: SessionStore, private val http: Transport = Https
             "redirect_uri" to "https://auth.openai.com/deviceauth/callback",
             "code_verifier" to grant.getString("code_verifier")
         ).entries.joinToString("&") { (k, v) -> k + "=" + URLEncoder.encode(v, "UTF-8") }
-        persist(http.request(TOKEN, form, null), null)
-        return true
+        return sessionFrom(http.request(TOKEN, form, null))
     }
 
-    private fun persist(data: JSONObject, previous: Session?): Session {
-        // The account claim only selects a workspace. The server authenticates the request.
-        val account = runCatching {
-            val payload = data.getString("id_token").split('.')[1]
-            JSONObject(String(Base64.getUrlDecoder().decode(payload)))
-                .getJSONObject("https://api.openai.com/auth").getString("chatgpt_account_id")
-        }.getOrNull() ?: previous?.account
-        return Session(
-            data.getString("access_token"),
-            data.optString("refresh_token").ifBlank { previous?.refresh.orEmpty() },
-            account
-        ).also(store::save)
-    }
-
-    fun read(): Reading {
+    fun read(store: SessionStore): Reading {
         val old = store.load() ?: throw LoginRequired()
         val payload = try {
             http.request(USAGE, null, old)
@@ -124,7 +116,10 @@ class Codex(private val store: SessionStore, private val http: Transport = Https
                 if (expired.status in listOf(400, 401)) throw LoginRequired()
                 throw expired
             }
-            val renewed = persist(token, old)
+            val renewed = sessionFrom(token, old)
+            if ((old.account != null && renewed.account != old.account) ||
+                (old.user != null && renewed.user != old.user)) throw LoginRequired()
+            store.save(renewed)
             try {
                 http.request(USAGE, null, renewed)
             } catch (retry: HttpFailure) {
@@ -134,4 +129,31 @@ class Codex(private val store: SessionStore, private val http: Transport = Https
         }
         return Reading.parse(payload, System.currentTimeMillis() / 1000)
     }
+}
+
+private fun claims(token: String): JSONObject? = runCatching {
+    val payload = token.split('.')[1]
+    JSONObject(String(Base64.getUrlDecoder().decode(payload), Charsets.UTF_8))
+}.getOrNull()
+
+private fun JSONObject?.claim(key: String) = this?.optString(key, "")?.takeIf { it.isNotBlank() }
+
+// Claims identify the local profile and workspace. The server authenticates every request.
+internal fun sessionFrom(data: JSONObject, previous: Session? = null): Session {
+    val access = data.getString("access_token")
+    val id = claims(data.optString("id_token"))
+    val bearer = claims(access)
+    val auth = "https://api.openai.com/auth"
+    val identity = id?.optJSONObject(auth)
+    val fallback = bearer?.optJSONObject(auth)
+    val user = identity.claim("chatgpt_user_id") ?: fallback.claim("chatgpt_user_id")
+        ?: identity.claim("user_id") ?: fallback.claim("user_id")
+    val email = id.claim("email") ?: bearer?.optJSONObject("https://api.openai.com/profile").claim("email")
+    return Session(
+        access,
+        data.optString("refresh_token").ifBlank { previous?.refresh.orEmpty() },
+        identity.claim("chatgpt_account_id") ?: fallback.claim("chatgpt_account_id") ?: previous?.account,
+        user ?: previous?.user,
+        email ?: previous?.email
+    )
 }
