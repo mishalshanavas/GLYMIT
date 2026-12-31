@@ -55,6 +55,8 @@ private val light = lightColorScheme(
     onSecondaryContainer = Color.White,
     inverseSurface = Color(0xFF252525),
     inverseOnSurface = Color(0xFFF4F4F4),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF5F5F7),
     surfaceContainerHigh = Color(0xFFEAEAEA),
     outline = Color(0xFF777777),
     outlineVariant = Color(0xFFDCDCDC)
@@ -71,6 +73,8 @@ private val dark = darkColorScheme(
     onSecondaryContainer = Color(0xFF171717),
     inverseSurface = Color(0xFFEAEAEA),
     inverseOnSurface = Color(0xFF171717),
+    surfaceContainerLowest = Color(0xFF1C1C1E),
+    surfaceContainerLow = Color(0xFF101010),
     surfaceContainerHigh = Color(0xFF262626),
     outline = Color(0xFF898989),
     outlineVariant = Color(0xFF393939)
@@ -119,7 +123,9 @@ internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState)
                 }
             )
         }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = if (settings && model.code == null) MaterialTheme.colorScheme.surfaceContainerLow
+            else MaterialTheme.colorScheme.background
+        ) {
             Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when {
                     model.code != null -> Login(model)
@@ -145,43 +151,48 @@ internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState)
 @Composable
 private fun Header(model: Dashboard, navigate: () -> Unit) {
     val settings = model.page == Page.Accounts
-    TopAppBar(
-        title = {
-            if (settings) {
-                Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-            } else {
-                Text(
-                    "GLYMIT", Modifier.padding(start = 8.dp), fontSize = 16.sp,
-                    letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-        },
-        modifier = Modifier.widthIn(max = ScreenWidth).fillMaxWidth(),
-        navigationIcon = {
-            if (settings) {
+    val modifier = Modifier.widthIn(max = ScreenWidth).fillMaxWidth()
+    val insets = WindowInsets(0, 0, 0, 0)
+    if (settings) {
+        CenterAlignedTopAppBar(
+            title = {
+                Text("Settings", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+            },
+            modifier = modifier,
+            navigationIcon = {
                 IconButton(onClick = navigate) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to usage")
                 }
-            }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            windowInsets = insets
+        )
+        return
+    }
+    TopAppBar(
+        title = {
+            Text(
+                "GLYMIT", Modifier.padding(start = 8.dp), fontSize = 16.sp,
+                letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold
+            )
         },
+        modifier = modifier,
         actions = {
-            if (!settings) {
-                if (model.signedIn && !model.expired) {
-                    if (model.busy) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        }
-                    } else {
-                        IconButton(onClick = model::refresh, enabled = model.canRequest) {
-                            Icon(Icons.Default.Refresh, "Refresh usage", Modifier.size(20.dp))
-                        }
+            if (model.signedIn && !model.expired) {
+                if (model.busy) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
+                } else {
+                    IconButton(onClick = model::refresh, enabled = model.canRequest) {
+                        Icon(Icons.Default.Refresh, "Refresh usage", Modifier.size(20.dp))
                     }
                 }
-                IconButton(onClick = navigate) { Icon(Icons.Default.Settings, "Settings", Modifier.size(20.dp)) }
             }
+            IconButton(onClick = navigate) { Icon(Icons.Default.Settings, "Settings", Modifier.size(20.dp)) }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-        windowInsets = WindowInsets(0, 0, 0, 0)
+        windowInsets = insets
     )
 }
 
