@@ -63,6 +63,10 @@ class QuotaWidget : AppWidgetProvider() {
         requestRefresh(context)
     }
 
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+        render(context, manager, intArrayOf(id))
+    }
+
     override fun onDeleted(context: Context, ids: IntArray) {
         val edit = choices(context).edit()
         ids.forEach { edit.remove(it.toString()) }
@@ -114,8 +118,8 @@ class QuotaWidget : AppWidgetProvider() {
 
         private fun choices(context: Context) = context.getSharedPreferences("quota_widget_choices", Context.MODE_PRIVATE)
 
-        fun configure(context: Context, id: Int, page: Page?) {
-            choices(context).edit().putString(id.toString(), page?.name).apply()
+        fun configure(context: Context, id: Int, choice: String) {
+            choices(context).edit().putString(id.toString(), choice).apply()
             val manager = AppWidgetManager.getInstance(context)
             render(context, manager, intArrayOf(id))
             syncChecks(context)
@@ -169,8 +173,18 @@ class QuotaWidget : AppWidgetProvider() {
             val settings = choices(context)
             for (id in ids) {
                 val choice = settings.getString(id.toString(), null)
-                val page = listOf(Page.Daily, Page.Weekly).find { it.name == choice } ?: automatic
-                manager.updateAppWidget(id, renderPage(context, prefs, page, resets[page], now, fetched, stale))
+                val wide = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) >= 250
+                if (wide && (choice == null || choice == "both")) {
+                    val widget = RemoteViews(context.packageName, R.layout.quota_widget_wide)
+                    widget.removeAllViews(R.id.quota_windows)
+                    for (page in listOf(Page.Daily, Page.Weekly)) {
+                        widget.addView(R.id.quota_windows, renderPage(context, prefs, page, resets[page], now, fetched, stale, cell = true))
+                    }
+                    manager.updateAppWidget(id, widget)
+                } else {
+                    val page = listOf(Page.Daily, Page.Weekly).find { it.name == choice } ?: automatic
+                    manager.updateAppWidget(id, renderPage(context, prefs, page, resets[page], now, fetched, stale))
+                }
             }
 
             val scheduler = context.getSystemService(JobScheduler::class.java)
@@ -183,7 +197,7 @@ class QuotaWidget : AppWidgetProvider() {
 
         private fun renderPage(
             context: Context, prefs: SharedPreferences, page: Page?, reset: Long?,
-            now: Long, fetched: Long, stale: Boolean
+            now: Long, fetched: Long, stale: Boolean, cell: Boolean = false
         ): RemoteViews {
             val target = page ?: Page.Daily
             val remaining = prefs.getFloat("${target.name}_remaining", -1f)
@@ -192,7 +206,8 @@ class QuotaWidget : AppWidgetProvider() {
             val signedIn = prefs.getBoolean("signed_in", false)
             val resetPassed = reset != null && reset in 1..now
             val current = page != null && reset != null && !stale && !resetPassed && signedIn && !expired
-            val widget = RemoteViews(context.packageName, R.layout.quota_widget)
+            val layout = if (cell) R.layout.quota_widget_window else R.layout.quota_widget
+            val widget = RemoteViews(context.packageName, layout)
             val showBar = current && remaining >= 0 && !limited
             widget.setViewVisibility(R.id.quota_bar, if (showBar) View.VISIBLE else View.GONE)
             if (showBar) widget.setProgressBar(R.id.quota_bar, 100, remaining.roundToInt().coerceAtLeast(1), false)
@@ -219,7 +234,7 @@ class QuotaWidget : AppWidgetProvider() {
                 .putExtra(WINDOW_EXTRA, target.name)
             val launch = PendingIntent.getActivity(context, target.ordinal, open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            widget.setOnClickPendingIntent(android.R.id.background, launch)
+            widget.setOnClickPendingIntent(if (cell) R.id.quota_cell else android.R.id.background, launch)
             return widget
         }
     }
@@ -239,10 +254,12 @@ class QuotaWidgetSettings : ComponentActivity() {
                 Surface {
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp)) {
                         Text("Quota window", style = MaterialTheme.typography.headlineSmall)
-                        listOf(null to "Automatic", Page.Daily to "Short-term", Page.Weekly to "Weekly")
-                            .forEach { (page, label) ->
+                        listOf(
+                            "auto" to "Automatic", Page.Daily.name to "Short-term",
+                            Page.Weekly.name to "Weekly", "both" to "Both on wide widgets"
+                        ).forEach { (choice, label) ->
                                 TextButton(onClick = {
-                                    QuotaWidget.configure(this@QuotaWidgetSettings, id, page)
+                                    QuotaWidget.configure(this@QuotaWidgetSettings, id, choice)
                                     setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                                     finish()
                                 }) { Text(label) }

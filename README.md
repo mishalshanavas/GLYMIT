@@ -75,7 +75,7 @@ When you reach a quota limit, the countdown updates every second. Tap the countd
 
 ### Home screen widget
 
-Add **GLYMIT quota** from your launcher and select **Automatic**, **Short-term** or **Weekly**. Automatic gives priority to an exhausted window. The widget shows when quota was read and replaces expired values with a waiting state when Android runs the local update. Widget and alert checks continue in the background about every 15 minutes when Android permits.
+Add **GLYMIT quota** from your launcher and select **Automatic**, **Short-term**, **Weekly** or **Both on wide widgets**. Automatic gives priority to an exhausted window. The widget shows when quota was read and replaces expired values with a waiting state when Android runs the local update. Widget and alert checks continue in the background about every 15 minutes when Android permits.
 
 ### App updates
 
