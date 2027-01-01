@@ -106,7 +106,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleTileLaunch(intent: Intent) {
-        if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
+        if (intent.action == QuotaWidget.OPEN_WINDOW) {
+            app.model.select(if (intent.getStringExtra(QuotaWidget.WINDOW_EXTRA) == Page.Weekly.name) Page.Weekly else Page.Daily)
+        } else if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
             val model = app.model
             model.select(model.manualPage)
         }
