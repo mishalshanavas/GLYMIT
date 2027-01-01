@@ -55,10 +55,19 @@ class Options(private val app: Application) {
     fun set(key: Option, value: Boolean) {
         flags[key] = value
         prefs.edit { putBoolean(key.name,value) }
+        if (key in listOf(Option.Early, Option.Late, Option.Reset)) QuotaWidget.syncChecks(app)
         if (!this[Option.Early] && !this[Option.Late]) blinkUntil = 0
     }
     var blinkUntil = 0L
     private val notices = app.getSystemService(NotificationManager::class.java)
+
+    fun alertDelivery() = notices.areNotificationsEnabled() &&
+        notices.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    companion object {
+        const val OPEN_ALERT_WINDOW = "io.glyphcodex.OPEN_ALERT_WINDOW"
+        private const val CHANNEL = "limits"
+    }
     fun clearAlerts() {
         blinkUntil = 0
         notices.cancel(20)
@@ -86,17 +95,18 @@ class Options(private val app: Application) {
                 this[it.second] && old >= 0 && old < it.first && used >= it.first
             }?.first
             if (threshold != null && pulseEnabled) blinkUntil = now + 120
-            val message = when {
-                threshold != null -> "$threshold% used"
-                reset && this[Option.Reset] -> "Allowance reset"
-                else -> null
-            }
-            if (message != null && notices.areNotificationsEnabled()) {
-                notices.createNotificationChannel(NotificationChannel("limits","Usage alerts",NotificationManager.IMPORTANCE_DEFAULT))
-                val open = PendingIntent.getActivity(app,0,Intent(app,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
-                notices.notify(20+page.ordinal,Notification.Builder(app,"limits")
+            val messages = listOfNotNull(
+                "Allowance reset".takeIf { reset && this[Option.Reset] },
+                threshold?.let { "$it% used" }
+            )
+            if (messages.isNotEmpty() && alertDelivery()) {
+                notices.createNotificationChannel(NotificationChannel(CHANNEL, "Usage alerts", NotificationManager.IMPORTANCE_DEFAULT))
+                val intent = Intent(app, MainActivity::class.java).setAction(OPEN_ALERT_WINDOW)
+                    .putExtra(QuotaWidget.WINDOW_EXTRA, page.name)
+                val open = PendingIntent.getActivity(app, page.ordinal, intent, PendingIntent.FLAG_IMMUTABLE)
+                notices.notify(20 + page.ordinal, Notification.Builder(app, CHANNEL)
                     .setSmallIcon(R.drawable.ic_glyph).setContentTitle("GLYMIT · ${w.shortName()}")
-                    .setContentText(message).setContentIntent(open).setAutoCancel(true).build())
+                    .setContentText(messages.joinToString(" · ")).setContentIntent(open).setAutoCancel(true).build())
             }
         }
         edit.apply()

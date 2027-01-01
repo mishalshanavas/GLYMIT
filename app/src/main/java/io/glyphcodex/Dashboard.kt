@@ -24,15 +24,34 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
     private val client = Codex()
     private val preferences = app.getSharedPreferences("display", 0)
     private var job: Job? = null
+    private var quotaJob: Job? = null
+    private var quotaRevision = 0L
+    private var resetAttempt: Long? = null
+    var loadingAccounts by mutableStateOf(true)
+        private set
+    var refreshing by mutableStateOf(false)
+        private set
+    var quotaError by mutableStateOf<String?>(null)
+        private set
+    var loginExpires by mutableLongStateOf(0)
+        private set
+    var loginAccountLabel by mutableStateOf<String?>(null)
+        private set
+    var loginStatus by mutableStateOf<String?>(null)
+        private set
     private var active = false
     private var nextRead = 0L
     private var state by mutableStateOf(AccountsState())
     internal val accounts get() = state.accounts
     val activeId get() = state.active
     val signedIn get() = activeId != null
+    internal val activeAccount get() = accounts.firstOrNull { it.id == activeId }
     var reading by mutableStateOf<Reading?>(null)
         private set
-    var page by mutableStateOf(if (preferences.getLong("window", 18000) == 604800L) Page.Weekly else Page.Daily)
+    private val savedGlyphWindow = preferences.getLong("window", 18000)
+    var page by mutableStateOf(
+        if (preferences.getLong("allowance_window", savedGlyphWindow) == 604800L) Page.Weekly else Page.Daily
+    )
         private set
     var code by mutableStateOf<String?>(null)
         private set
@@ -46,7 +65,7 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
     private val blockedUntil = mutableMapOf<String, Long>()
     var rateLimited by mutableStateOf(false)
         private set
-    val canRequest get() = !busy && !rateLimited
+    val canRequest get() = !busy && !refreshing && !rateLimited
     var brightness by mutableStateOf(Brightness.restore(preferences.getString("preset", null)))
         private set
 
@@ -59,7 +78,9 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
     }
 
     val options = Options(app)
-    var manualPage by mutableStateOf(page)
+    var allowancePage by mutableStateOf(page)
+        private set
+    var manualPage by mutableStateOf(if (savedGlyphWindow == 604800L) Page.Weekly else Page.Daily)
         private set
     val monitoredPage get() = if (options[Option.Auto]) reading?.tightest(now,manualPage) ?: manualPage else manualPage
     fun title(p: Page) = window(p)?.shortName() ?: p.title
@@ -77,15 +98,26 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
     var now by mutableLongStateOf(System.currentTimeMillis() / 1000)
         private set
 
-    internal val initialLoad = runTask { activate(withContext(Dispatchers.IO) { store.open() }, initial = true) }
+    internal val initialLoad = runTask {
+        try {
+            activate(withContext(Dispatchers.IO) { store.open() }, initial = true)
+        } finally {
+            loadingAccounts = false
+        }
+    }
 
     fun select(tab: Page) {
         if (tab == page) return
-        manualPage = usagePage(tab, manualPage)
         page = tab
+        allowancePage = usagePage(tab, allowancePage)
         if (tab != Page.Accounts) {
-            preferences.edit { putLong("window", if (tab == Page.Weekly) 604800L else 18000L) }
+            preferences.edit { putLong("allowance_window", if (tab == Page.Weekly) 604800L else 18000L) }
         }
+    }
+
+    fun selectGlyphWindow(tab: Page) {
+        manualPage = tab
+        preferences.edit { putLong("window", if (tab == Page.Weekly) 604800L else 18000L) }
     }
 
     fun window(tab: Page): Window? = reading?.window(tab)
@@ -104,12 +136,15 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
         if (id != null && rateLimited && elapsed >= blockedUntil.getOrDefault(id, 0L)) {
             blockedUntil.remove(id)
             rateLimited = false
-            error = null
+            quotaError = null
         }
-        if ((active || tracking) && signedIn && !expired && canRequest && elapsed >= nextRead) refresh()
+        val reset = reading?.windows?.mapNotNull { it.reset }?.filter { it <= now }?.maxOrNull()
+        if ((active || tracking) && signedIn && !expired && canRequest &&
+            (elapsed >= nextRead || (reset != null && reset != resetAttempt))
+        ) refresh()
     }
 
-    private fun runTask(requestAccount: String? = null, block: suspend () -> Unit): Job? {
+    private fun runTask(block: suspend () -> Unit): Job? {
         if (busy) return null
         busy = true
         error = null
@@ -119,25 +154,7 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e is LoginRequired && requestAccount != null) {
-                    expiredIds[requestAccount] = true
-                    clearReading()
-                }
-                error = when (e) {
-                    is LoginRequired -> "Sign in again to refresh your quota."
-                    is HttpFailure -> when (e.status) {
-                        429 -> "Too many requests. Try again in a few minutes."
-                        401, 403 -> "Access denied. Check your ChatGPT sign-in and device code settings."
-                        else -> "Request failed (HTTP ${e.status}). Try again."
-                    }
-                    is JSONException -> "Unexpected Codex response. Check for an app update."
-                    is IOException -> "Connection failed. Check your network and retry."
-                    else -> "Cannot access the saved session. Try signing out and reconnecting."
-                }
-                if (e is HttpFailure && e.status == 429 && requestAccount != null) {
-                    blockedUntil[requestAccount] = SystemClock.elapsedRealtime() + e.retryDelayMs
-                    rateLimited = true
-                }
+                error = message(e)
             } finally {
                 code = null
                 busy = false
@@ -146,25 +163,56 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
         return job
     }
 
-    fun connect() {
-        runTask { login() }
+    private fun message(error: Exception) = when (error) {
+        is LoginRequired -> "Sign in again to refresh your quota."
+        is AccountMismatch -> "The browser approved a different account. Choose the saved account when signing in again."
+        is HttpFailure -> when (error.status) {
+            429 -> "Too many requests. Try again in a few minutes."
+            401, 403 -> "Access denied. Check your ChatGPT sign-in and device code settings."
+            else -> "Request failed (HTTP ${error.status}). Try again."
+        }
+        is JSONException -> "Unexpected Codex response. Check for an app update."
+        is IOException -> "Connection failed. Check your network and retry."
+        else -> "Cannot access the saved session. Try signing out and reconnecting."
     }
 
-    private suspend fun login() {
+    fun connect(repair: String? = activeId?.takeIf { expired && activeAccount?.unavailable != true }) {
+        runTask { login(repair) }
+    }
+
+    private suspend fun login(repair: String?) {
+        loginAccountLabel = accounts.firstOrNull { it.id == repair }?.label
         val device = withContext(Dispatchers.IO) { client.start() }
         code = device.code
-        val expires = SystemClock.elapsedRealtime() + 900_000
+        val expires = SystemClock.elapsedRealtime() + device.lifetimeSeconds * 1000
+        loginExpires = System.currentTimeMillis() / 1000 + device.lifetimeSeconds
+        loginStatus = null
+        var wait = device.interval * 1000
         while (SystemClock.elapsedRealtime() < expires) {
-            delay(device.interval * 1000)
+            delay(minOf(wait, (expires - SystemClock.elapsedRealtime()).coerceAtLeast(0)))
+            if (SystemClock.elapsedRealtime() >= expires) break
             if (!active) continue
-            val session = withContext(Dispatchers.IO) { client.poll(device) } ?: continue
+            val session = try {
+                withContext(Dispatchers.IO) { client.poll(device) }.also {
+                    loginStatus = null
+                    wait = device.interval * 1000
+                }
+            } catch (failure: HttpFailure) {
+                if (failure.status != 429 && failure.status !in 500..599) throw failure
+                wait = maxOf(device.interval * 1000, failure.retryDelayMs)
+                loginStatus = "Sign-in service is busy. Retrying…"
+                continue
+            } catch (_: IOException) {
+                loginStatus = "Connection interrupted. Retrying…"
+                continue
+            } ?: continue
             // The exchange succeeded. Finish the local commit before allowing another action.
             code = null
-            clearReading()
-            val result = withContext(Dispatchers.IO) { store.add(session) }
+            val result = withContext(Dispatchers.IO) { store.add(session, repair) }
+            clearReading(publish = false)
             result.active?.let { expiredIds.remove(it) }
             activate(result)
-            select(manualPage)
+            select(allowancePage)
             return
         }
         error = "Code expired. Start sign-in again."
@@ -175,30 +223,67 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
         job?.cancel()
     }
 
+    internal fun openWidget(page: Page) {
+        select(page)
+        // The next visible tick must read the account even if a background job just ran.
+        nextRead = 0L
+        if (active) tick()
+    }
+
     internal fun refreshFromWidget(): Job? {
         tick()
-        if (busy) return job
-        if (SystemClock.elapsedRealtime() >= nextRead) refresh()
-        return if (busy) job else null
+        if (!busy && SystemClock.elapsedRealtime() >= nextRead) refresh()
+        return quotaJob?.takeIf { it.isActive }
     }
 
     fun refresh() {
         val id = activeId ?: return
-        if (expired || rateLimited) return
-        runTask(id) {
-            nextRead = nextRefresh(SystemClock.elapsedRealtime())
-            val result = withContext(Dispatchers.IO) { client.read(store.session(id)) }
-            reading = result
-            QuotaWidget.publish(app, result, signedIn, expired)
-            options.record(id, result, monitoring)
-            now = System.currentTimeMillis() / 1000
-            if (result.windows.isEmpty()) error = "No percentage limits were returned for this account."
+        if (expired || !canRequest) return
+        refreshing = true
+        quotaError = null
+        val revision = quotaRevision
+        quotaJob = scope.launch {
+            try {
+                nextRead = nextRefresh(SystemClock.elapsedRealtime())
+                resetAttempt = reading?.windows?.mapNotNull { it.reset }?.filter { it <= now }?.maxOrNull()
+                val result = withContext(Dispatchers.IO) { client.read(store.session(id)) }
+                if (revision != quotaRevision) return@launch
+                reading = result
+                QuotaWidget.publish(app, result, id, expired)
+                options.record(id, result, monitoring)
+                now = System.currentTimeMillis() / 1000
+                quotaError = when {
+                    result.windows.isEmpty() -> "No percentage limits were returned for this account."
+                    result.window(Page.Daily) == null && result.window(Page.Weekly) == null ->
+                        "This account returned an unsupported allowance period."
+                    else -> null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (revision != quotaRevision) return@launch
+                if (e is LoginRequired) {
+                    expiredIds[id] = true
+                    clearReading()
+                }
+                if (e is HttpFailure && e.status == 429) {
+                    blockedUntil[id] = SystemClock.elapsedRealtime() + e.retryDelayMs
+                    rateLimited = true
+                }
+                quotaError = message(e)
+                QuotaWidget.redraw(app)
+            } finally {
+                refreshing = false
+            }
         }
     }
 
-    private fun clearReading() {
+    private fun clearReading(publish: Boolean = true) {
+        quotaRevision++
         reading = null
-        QuotaWidget.publish(app, null, signedIn, expired)
+        quotaError = null
+        resetAttempt = null
+        if (publish) QuotaWidget.publish(app, null, activeId, expired)
         options.clearAlerts()
         strip?.off()
         nextRead = 0
@@ -206,26 +291,30 @@ class Dashboard(private val app: Application, val strip: GlyphStrip?) {
 
     private fun activate(result: AccountsState, initial: Boolean = false) {
         state = result
-        if (!initial || !signedIn || expired) QuotaWidget.publish(app, reading, signedIn, expired)
+        if (initial && result.active != null && !expired) QuotaWidget.restoreAccount(app, result.active)
+        else QuotaWidget.publish(app, reading, result.active, expired)
         val until = result.active?.let { blockedUntil[it] } ?: 0L
         rateLimited = until > SystemClock.elapsedRealtime()
-        if (rateLimited) error = "Too many requests. Try again in a few minutes."
+        if (rateLimited) quotaError = "Too many requests. Try again in a few minutes."
     }
 
     fun switchAccount(id: String) = runTask {
         if (id == activeId) return@runTask
-        clearReading()
-        activate(withContext(Dispatchers.IO) { store.select(id) })
-        select(manualPage)
+        val result = withContext(Dispatchers.IO) { store.select(id) }
+        clearReading(publish = false)
+        activate(result)
+        select(allowancePage)
     }
 
     fun signOut(id: String) = runTask {
         val current = id == activeId
-        if (current) clearReading()
-        val result = withContext(Dispatchers.IO) { store.remove(id) }
+        val usable = accounts.filterNot(::needsLogin).map { it.id }.toSet()
+        val result = withContext(Dispatchers.IO) { store.remove(id, usable) }
+        if (current) clearReading(publish = false)
         expiredIds.remove(id)
         blockedUntil.remove(id)
-        if (current) activate(result) else state = result
+        if (current) activate(result.state) else state = result.state
         options.removeHistory(id)
+        if (result.cleanupPending) error = "Account removed. Local session cleanup is pending."
     }
 }

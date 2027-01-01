@@ -1,11 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/quota_widget_surface" android:padding="12dp"
-    android:gravity="center_vertical" android:orientation="vertical">
-    <LinearLayout android:id="@+id/quota_windows" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:orientation="horizontal" />
-    <TextView android:id="@+id/quota_updated" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:textColor="@android:color/system_on_surface"
-        android:textSize="11sp" android:textStyle="normal" />
+    android:background="@drawable/quota_widget_surface" android:padding="16dp"
+    android:gravity="start|center_vertical" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="22dp" android:layout_height="22dp"
+            android:src="@drawable/codex_icon" android:contentDescription="Codex" />
+        <TextView android:id="@+id/quota_heading"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="7dp" android:maxLines="1" android:fontFamily="sans-serif-medium"
+            android:textColor="@color/quota_text" android:textSize="14sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/quota_value"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="start|center_vertical" android:includeFontPadding="false"
+        android:maxLines="1" android:fontFamily="sans-serif-medium" android:textColor="@color/quota_text"
+        android:letterSpacing="-0.045" android:fontFeatureSettings="tnum" android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="54sp" android:autoSizeStepGranularity="1sp" />
+    <TextView android:id="@+id/quota_detail"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:maxLines="2" android:textSize="11sp" android:textColor="@color/quota_text"
+        android:visibility="gone" />
+    <ProgressBar android:id="@+id/quota_bar" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="6dp"
+        android:indeterminate="false" android:max="100" android:progressDrawable="@drawable/quota_widget_bar"
+        android:importantForAccessibility="no" />
 </LinearLayout>

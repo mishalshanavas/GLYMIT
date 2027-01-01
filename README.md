@@ -56,7 +56,7 @@ Tap the gear icon to open **Settings**. The app remembers your last usage tab wh
 
 In **Settings → Accounts**, tap **Add account** and approve the device code with the ChatGPT account you want to use. GLYMIT selects it automatically. Tap **Switch** beside a saved account to load its quota. Only the active account supplies usage, alerts and the Glyph display.
 
-**Sign out** removes the active session and its alert history from this phone. GLYMIT selects another saved account if one is available. Display and monitoring preferences apply to all accounts.
+**Sign out** removes the active session and its alert history from this phone. Use the remove button beside a saved account to remove it directly. When you sign out of the active account, GLYMIT prefers an available saved session. Display and monitoring preferences apply to all accounts.
 
 ### Display and monitoring
 
@@ -65,16 +65,21 @@ In **Settings → Accounts**, tap **Add account** and approve the device code wi
 | Setting | What it does |
 | --- | --- |
 | **Show remaining** | Switch between remaining and used percentages on both the screen and the strip. |
-| **Closest to limit** | Let the strip follow the window with the least remaining allowance. You can still swipe between both tabs. |
+| **Closest to limit** | Let the strip follow the window with the least remaining allowance. |
+| **Glyph window** | Choose the strip’s short-term or weekly window when **Closest to limit** is off. Dashboard tabs and widget taps leave this selection in place. |
 | **Brightness** | Choose Low, Medium or High for the strip. |
 | **Alerts** | Get notified at 80% or 95% used, or when a reset is confirmed. A threshold crossing can pulse the strip three times. |
 | **Battery saver** | Let the CPU sleep after 30 seconds locked. A new flip may wait until the phone wakes. |
 
 When you reach a quota limit, the countdown updates every second. Tap the countdown on either usage tab to see the local date and time. The short tab follows the actual window your account reports, such as **5h** or **Daily**.
 
+### Home screen widget
+
+Add **GLYMIT quota** from your launcher and select **Automatic**, **Short-term**, **Weekly** or **Both on wide widgets**. Automatic gives priority to an exhausted window. The widget shows when quota was read and replaces expired values with a waiting state when Android runs the local update. Widget and alert checks continue in the background about every 15 minutes when Android permits.
+
 ### App updates
 
-GLYMIT checks GitHub Releases when you open the app. Tap **View update** or go to **Settings → App updates** to check manually. Choose **Download and install**, allow GLYMIT to install apps if prompted, then confirm the update in Android’s installer.
+GLYMIT checks GitHub Releases when you open the app. Tap **View update** or go to **Settings → App updates** to check manually. Choose **Download update**. Once it finishes, tap **Install update**, allow GLYMIT to install apps if prompted, and confirm the update in Android’s installer.
 
 ### When the strip stays dark
 

@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/quota_widget_surface" android:padding="12dp"
-    android:gravity="center_vertical" android:orientation="vertical">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="Short window" android:textColor="@android:color/system_on_surface" android:textSize="13sp" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="75% left" android:textColor="@android:color/system_on_surface"
-        android:textSize="20sp" android:textStyle="bold" />
-    <ProgressBar style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent" android:layout_height="6dp"
-        android:progress="75" android:progressTint="@android:color/system_primary" />
+    android:background="@drawable/quota_widget_surface" android:padding="16dp"
+    android:gravity="start|center_vertical" android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="22dp" android:layout_height="22dp"
+            android:src="@drawable/codex_icon" android:contentDescription="Codex" />
+        <TextView android:text="5h"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="7dp" android:maxLines="1" android:fontFamily="sans-serif-medium"
+            android:textColor="@color/quota_text" android:textSize="14sp" />
+    </LinearLayout>
+    <TextView android:text="@string/quota_preview" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:gravity="start|center_vertical"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="-0.045" android:fontFeatureSettings="tnum"
+        android:textColor="@color/quota_text" android:maxLines="1" android:autoSizeTextType="uniform"
+        android:autoSizeMinTextSize="12sp" android:autoSizeMaxTextSize="54sp" />
+    <ProgressBar android:progress="75" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="6dp"
+        android:indeterminate="false" android:max="100" android:progressDrawable="@drawable/quota_widget_bar"
+        android:importantForAccessibility="no" />
 </LinearLayout>

@@ -5,6 +5,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UsageTest {
+    @Test fun widgetOrdersPagesByResetAndSkipsExpiredWindows() {
+        val resets = mapOf(Page.Daily to 200L, Page.Weekly to 150L)
+        assertEquals(listOf(Page.Weekly, Page.Daily), quotaPages(resets, 100))
+        assertEquals(listOf(Page.Daily), quotaPages(resets, 150))
+        assertTrue(quotaPages(resets, 200).isEmpty())
+        assertEquals(listOf(Page.Weekly), quotaPages(mapOf(Page.Weekly to 0L), 100))
+        assertEquals(listOf(Page.Daily, Page.Weekly), quotaPages(mapOf(Page.Weekly to 0L, Page.Daily to 200L), 100))
+    }
+
+    @Test fun widgetPrioritizesAStillExhaustedWindow() {
+        val resets = mapOf(Page.Daily to 150L, Page.Weekly to 200L)
+        assertEquals(listOf(Page.Weekly, Page.Daily), quotaPages(resets, 100, setOf(Page.Weekly)))
+        assertEquals(listOf(Page.Weekly), quotaPages(resets, 150, setOf(Page.Daily)))
+    }
+
+    @Test fun widgetMarksOldAndLegacyReadingsStale() {
+        assertFalse(widgetReadingIsStale(100, 1899))
+        assertTrue(widgetReadingIsStale(100, 1900))
+        assertTrue(widgetReadingIsStale(0, 100))
+        assertTrue(widgetReadingIsStale(100, 99))
+    }
+
     @Test fun gaugesMatchHardware() {
         for (total in listOf(20, 24)) {
             for (step in 0..4) {

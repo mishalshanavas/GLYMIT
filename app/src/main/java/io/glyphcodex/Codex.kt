@@ -18,7 +18,7 @@ class HttpFailure(val status: Int, retrySeconds: Long? = null) : IOException() {
     val retryDelayMs = (retrySeconds ?: 300L).coerceIn(60L, 86_400L) * 1000L
 }
 class LoginRequired : IOException()
-data class DeviceCode(val id: String, val code: String, val interval: Long)
+data class DeviceCode(val id: String, val code: String, val interval: Long, val lifetimeSeconds: Long = 900)
 data class Session(
     val access: String,
     val refresh: String,
@@ -79,7 +79,8 @@ class Codex(private val http: Transport = Https) {
         return DeviceCode(
             reply.getString("device_auth_id"),
             reply.optString("user_code").ifBlank { reply.getString("usercode") },
-            reply.optLong("interval", 5).coerceAtLeast(2)
+            reply.optLong("interval", 5).coerceIn(2, 900),
+            reply.optLong("expires_in", 900).coerceIn(1, 86_400)
         )
     }
 
