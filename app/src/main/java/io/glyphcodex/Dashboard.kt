@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONException
 import java.io.IOException
 
-class Dashboard(app: Application, val strip: GlyphStrip?) {
+class Dashboard(private val app: Application, val strip: GlyphStrip?) {
     private val scope = MainScope()
     private val store = AccountStore(Vault(app))
     private val client = Codex()
@@ -77,7 +77,7 @@ class Dashboard(app: Application, val strip: GlyphStrip?) {
     var now by mutableLongStateOf(System.currentTimeMillis() / 1000)
         private set
 
-    internal val initialLoad = runTask { activate(withContext(Dispatchers.IO) { store.open() }) }
+    internal val initialLoad = runTask { activate(withContext(Dispatchers.IO) { store.open() }, initial = true) }
 
     fun select(tab: Page) {
         if (tab == page) return
@@ -175,6 +175,13 @@ class Dashboard(app: Application, val strip: GlyphStrip?) {
         job?.cancel()
     }
 
+    internal fun refreshFromWidget(): Job? {
+        tick()
+        if (busy) return job
+        if (SystemClock.elapsedRealtime() >= nextRead) refresh()
+        return if (busy) job else null
+    }
+
     fun refresh() {
         val id = activeId ?: return
         if (expired || rateLimited) return
@@ -182,6 +189,7 @@ class Dashboard(app: Application, val strip: GlyphStrip?) {
             nextRead = nextRefresh(SystemClock.elapsedRealtime())
             val result = withContext(Dispatchers.IO) { client.read(store.session(id)) }
             reading = result
+            QuotaWidget.publish(app, result, signedIn, expired)
             options.record(id, result, monitoring)
             now = System.currentTimeMillis() / 1000
             if (result.windows.isEmpty()) error = "No percentage limits were returned for this account."
@@ -190,13 +198,15 @@ class Dashboard(app: Application, val strip: GlyphStrip?) {
 
     private fun clearReading() {
         reading = null
+        QuotaWidget.publish(app, null, signedIn, expired)
         options.clearAlerts()
         strip?.off()
         nextRead = 0
     }
 
-    private fun activate(result: AccountsState) {
+    private fun activate(result: AccountsState, initial: Boolean = false) {
         state = result
+        if (!initial || !signedIn || expired) QuotaWidget.publish(app, reading, signedIn, expired)
         val until = result.active?.let { blockedUntil[it] } ?: 0L
         rateLimited = until > SystemClock.elapsedRealtime()
         if (rateLimited) error = "Too many requests. Try again in a few minutes."
