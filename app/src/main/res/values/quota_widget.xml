@@ -1,0 +1,5 @@
+<resources>
+    <color name="quota_text">#FFFFFF</color>
+    <color name="quota_track">#484848</color>
+    <string name="quota_preview" translatable="false">75<small><small><small>%</small></small></small></string>
+</resources>

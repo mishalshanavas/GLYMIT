@@ -28,12 +28,15 @@ internal class Vault(context: Context) : AccountFiles {
         val json = JSONObject(String(catalog.readFully(), Charsets.UTF_8))
         val entries = json.getJSONArray("ids")
         val ids = List(entries.length()) { entries.getString(it) }
-        require(ids.all { it == LEGACY_ACCOUNT || UUID.fromString(it).toString() == it })
-        return AccountIndex(ids, json.optString("active").ifBlank { null })
+        val deleted = json.optJSONArray("pendingDeletion")
+        val pending = if (deleted == null) emptyList() else List(deleted.length()) { deleted.getString(it) }
+        require((ids + pending).all { it == LEGACY_ACCOUNT || UUID.fromString(it).toString() == it })
+        return AccountIndex(ids, json.optString("active").ifBlank { null }, pending)
     }
 
     override fun writeIndex(index: AccountIndex) {
         val json = JSONObject().put("ids", JSONArray(index.ids)).put("active", index.active)
+            .put("pendingDeletion", JSONArray(index.pendingDeletion))
         catalog.write(json.toString().toByteArray())
     }
 
@@ -78,8 +81,10 @@ internal class Vault(context: Context) : AccountFiles {
     }
 
     override fun delete(id: String) {
-        file(id).delete()
         keys.deleteEntry(alias(id))
+        val session = file(id)
+        session.delete()
+        check(!session.baseFile.exists()) { "Could not remove saved session" }
     }
 
     private fun AtomicFile.write(data: ByteArray) {

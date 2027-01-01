@@ -10,6 +10,7 @@ class AccountStoreTest {
         var saved = AccountIndex(emptyList(), null)
         val sessions = mutableMapOf<String, Session>()
         var failWrite = false
+        var failDelete = false
 
         override fun index() = saved
         override fun writeIndex(index: AccountIndex) {
@@ -22,7 +23,10 @@ class AccountStoreTest {
             override fun save(session: Session) { sessions[id] = session }
         }
 
-        override fun delete(id: String) { sessions.remove(id) }
+        override fun delete(id: String) {
+            if (failDelete) throw IOException("Delete failed")
+            sessions.remove(id)
+        }
     }
 
     private val personal = Session("personal", "p-refresh", "home", "user", "me@example.com")
@@ -87,6 +91,40 @@ class AccountStoreTest {
         assertTrue(loaded.accounts.single { it.id == second }.unavailable)
         assertEquals(first, store.select(first).active)
         assertEquals(personal, store.session(first).load())
+    }
+
+    @Test fun signOutSelectsTheUsableSessionAndRetriesCommittedCleanup() {
+        val unavailable = store.add(personal.copy(account = "unavailable")).active!!
+        val usable = store.add(work).active!!
+        val signedOut = store.add(personal).active!!
+        files.sessions.remove(unavailable)
+        store.open()
+        val inFlight = store.session(signedOut)
+        files.failDelete = true
+
+        val result = store.remove(signedOut, setOf(usable))
+        assertEquals(usable, result.state.active)
+        assertTrue(result.cleanupPending)
+        assertEquals(listOf(signedOut), files.saved.pendingDeletion)
+        assertThrows(LoginRequired::class.java) { inFlight.save(personal) }
+
+        files.failDelete = false
+        val reloaded = AccountStore(files).open()
+        assertEquals(usable, reloaded.active)
+        assertFalse(files.sessions.containsKey(signedOut))
+        assertTrue(files.saved.pendingDeletion.isEmpty())
+    }
+
+    @Test fun repairRejectsAnotherAccountAndPreventsLateRenewalFromOverwritingTheRepair() {
+        val id = store.add(personal).active!!
+        val inFlight = store.session(id)
+        assertThrows(AccountMismatch::class.java) { store.add(work, repair = id) }
+        assertEquals(mapOf(id to personal), files.sessions)
+
+        val repaired = personal.copy(access = "repaired")
+        assertEquals(id, store.add(repaired, repair = id).active)
+        assertThrows(LoginRequired::class.java) { inFlight.save(personal.copy(access = "late")) }
+        assertEquals(repaired, files.sessions[id])
     }
 
     @Test fun failedIndexWriteKeepsThePriorAccountAndDiscardsTheNewSession() {

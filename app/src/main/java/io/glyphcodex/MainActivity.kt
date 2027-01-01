@@ -8,20 +8,19 @@ import android.os.Bundle
 import android.service.quicksettings.TileService
 import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 // The activity and the locked session must use the same SDK connection and quota reader.
 class GlyphApp : Application() {
     val strip by lazy { GlyphStrip.create(this) }
     val model by lazy { Dashboard(this, strip) }
+    internal val updates by lazy { AppUpdateState(this) }
+    var monitoringError by mutableStateOf<String?>(null)
     var showing = false
     var running by mutableStateOf(false)
     var down by mutableStateOf(false)
@@ -40,15 +39,18 @@ class GlyphApp : Application() {
         val strip = strip ?: return false
         val intent = Intent(this, GlyphService::class.java)
         if (!model.monitoring) {
+            if (!model.enabled) monitoringError = null
             strip.off()
             stopService(intent)
             return false
         }
         if (running) return true
+        monitoringError = null
         return try {
             startForegroundService(intent)
             true
         } catch (_: RuntimeException) {
+            monitoringError = "Could not start Glyph monitoring"
             false
         }
     }
@@ -60,7 +62,7 @@ class GlyphApp : Application() {
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as GlyphApp
-    private val updates = AppUpdateState()
+    private val updates get() = app.updates
     private var resumed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,9 +88,7 @@ class MainActivity : ComponentActivity() {
             val flipped = resumed && app.down && model.monitoring && !secure
             if (app.strip != null) {
                 LaunchedEffect(resumed, model.monitoring) {
-                    if (resumed && !app.syncMonitoring() && model.monitoring) {
-                        Toast.makeText(this@MainActivity, "Could not start Glyph monitoring", Toast.LENGTH_LONG).show()
-                    }
+                    if (resumed) app.syncMonitoring()
                 }
                 LaunchedEffect(flipped) {
                     val systemBars = WindowInsets.Type.systemBars()
@@ -106,9 +106,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleTileLaunch(intent: Intent) {
-        if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
+        if (intent.action == QuotaWidget.OPEN_WINDOW || intent.action == Options.OPEN_ALERT_WINDOW) {
+            val page = if (intent.getStringExtra(QuotaWidget.WINDOW_EXTRA) == Page.Weekly.name) Page.Weekly else Page.Daily
+            app.model.openWidget(page)
+            intent.action = null
+            intent.removeExtra(QuotaWidget.WINDOW_EXTRA)
+        } else if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES) {
             val model = app.model
-            model.select(model.manualPage)
+            model.select(model.allowancePage)
         }
     }
 
@@ -116,7 +121,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         app.showing = true
         app.strip?.bind()
-        lifecycleScope.launch { updates.check(automatic = true) }
+        updates.startCheck(automatic = true)
     }
 
     override fun onResume() {

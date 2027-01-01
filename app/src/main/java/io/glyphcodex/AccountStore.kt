@@ -4,9 +4,14 @@ import java.util.UUID
 
 internal const val LEGACY_ACCOUNT = "legacy"
 
-internal data class AccountIndex(val ids: List<String>, val active: String?) {
+internal data class AccountIndex(
+    val ids: List<String>,
+    val active: String?,
+    val pendingDeletion: List<String> = emptyList()
+) {
     init {
         require(ids.distinct().size == ids.size)
+        require(pendingDeletion.distinct().size == pendingDeletion.size && pendingDeletion.none { it in ids })
         require(if (ids.isEmpty()) active == null else active in ids)
     }
 }
@@ -20,11 +25,14 @@ internal interface AccountFiles {
 
 internal data class Account(val id: String, val label: String, val unavailable: Boolean)
 internal data class AccountsState(val accounts: List<Account> = emptyList(), val active: String? = null)
+internal data class AccountRemoval(val state: AccountsState, val cleanupPending: Boolean)
+internal class AccountMismatch : Exception()
 
-// The dashboard serializes operations. A quota request always receives a store bound to one ID.
+// Keep file operations serialized while a quota request can remain in flight during account changes.
 internal class AccountStore(private val files: AccountFiles) {
     private lateinit var index: AccountIndex
     private val profiles = mutableMapOf<String, Profile?>()
+    private val sessionRevisions = mutableMapOf<String, Long>()
 
     private data class Profile(val account: String?, val user: String?, val email: String?) {
         fun matches(other: Profile): Boolean {
@@ -50,8 +58,10 @@ internal class AccountStore(private val files: AccountFiles) {
         return AccountsState(accounts, index.active)
     }
 
+    @Synchronized
     fun open(): AccountsState {
         index = files.index()
+        retryCleanup()
         profiles.clear()
         for (id in index.ids) {
             // A damaged or inaccessible session must not lock out the other accounts.
@@ -60,11 +70,26 @@ internal class AccountStore(private val files: AccountFiles) {
         return state()
     }
 
+    @Synchronized
     fun session(id: String): SessionStore {
         require(id in index.ids)
-        return files.session(id)
+        val stored = files.session(id)
+        val revision = sessionRevisions[id] ?: 0L
+        return object : SessionStore {
+            private fun available() = id in index.ids && revision == (sessionRevisions[id] ?: 0L)
+
+            override fun load(): Session? = synchronized(this@AccountStore) {
+                if (available()) stored.load() else null
+            }
+
+            override fun save(session: Session) = synchronized(this@AccountStore) {
+                if (!available()) throw LoginRequired()
+                stored.save(session)
+            }
+        }
     }
 
+    @Synchronized
     fun select(id: String): AccountsState {
         require(id in index.ids)
         val next = index.copy(active = id)
@@ -73,16 +98,19 @@ internal class AccountStore(private val files: AccountFiles) {
         return state()
     }
 
-    fun add(session: Session): AccountsState {
+    @Synchronized
+    fun add(session: Session, repair: String? = null): AccountsState {
         val profile = session.profile()
         val existing = index.ids.firstOrNull { profiles[it]?.matches(profile) == true }
-        val id = existing ?: UUID.randomUUID().toString()
-        val next = AccountIndex(if (existing == null) index.ids + id else index.ids, id)
+        if (repair != null && profiles[repair]?.matches(profile) != true) throw AccountMismatch()
+        val id = repair ?: existing ?: UUID.randomUUID().toString()
+        val next = index.copy(ids = if (id in index.ids) index.ids else index.ids + id, active = id)
         files.session(id).save(session)
+        sessionRevisions[id] = (sessionRevisions[id] ?: 0L) + 1
         try {
             files.writeIndex(next)
         } catch (error: Exception) {
-            if (existing == null) files.delete(id)
+            if (id !in index.ids) runCatching { files.delete(id) }
             throw error
         }
         index = next
@@ -90,14 +118,29 @@ internal class AccountStore(private val files: AccountFiles) {
         return state()
     }
 
-    fun remove(id: String): AccountsState {
+    @Synchronized
+    fun remove(id: String): AccountsState =
+        remove(id, index.ids.filter { profiles[it] != null }.toSet()).state
+
+    @Synchronized
+    fun remove(id: String, usable: Set<String>): AccountRemoval {
         require(id in index.ids)
         val remaining = index.ids - id
-        val next = AccountIndex(remaining, if (id == index.active) remaining.firstOrNull() else index.active)
+        val nextActive = if (id == index.active) remaining.firstOrNull { it in usable } ?: remaining.firstOrNull()
+            else index.active
+        val next = AccountIndex(remaining, nextActive, index.pendingDeletion + id)
         files.writeIndex(next)
         index = next
         profiles.remove(id)
-        files.delete(id)
-        return state()
+        sessionRevisions.remove(id)
+        retryCleanup()
+        return AccountRemoval(state(), id in index.pendingDeletion)
+    }
+
+    private fun retryCleanup() {
+        val pending = index.pendingDeletion.filter { runCatching { files.delete(it) }.isFailure }
+        if (pending == index.pendingDeletion) return
+        val next = index.copy(pendingDeletion = pending)
+        if (runCatching { files.writeIndex(next) }.isSuccess) index = next
     }
 }

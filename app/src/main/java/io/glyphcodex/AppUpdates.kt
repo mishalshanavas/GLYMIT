@@ -4,9 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -18,6 +17,8 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -75,7 +76,9 @@ private fun <T> downloadFrom(url: String, read: (HttpsURLConnection) -> T): T {
     }
 }
 
-private suspend fun downloadUpdate(context: Context, release: AppRelease): File =
+private suspend fun downloadUpdate(
+    context: Context, release: AppRelease, onProgress: (Int) -> Unit
+): File =
     withContext(Dispatchers.IO) {
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val temporary = File.createTempFile("download-", ".apk", context.cacheDir)
@@ -85,6 +88,7 @@ private suspend fun downloadUpdate(context: Context, release: AppRelease): File 
                     temporary.outputStream().use { target ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         var size = 0L
+                        var previousProgress = -1
                         while (true) {
                             ensureActive()
                             val count = source.read(buffer)
@@ -92,6 +96,11 @@ private suspend fun downloadUpdate(context: Context, release: AppRelease): File 
                             size += count
                             if (size > release.size) throw IOException("Unexpected APK size")
                             target.write(buffer, 0, count)
+                            val progress = (size.toDouble() / release.size * 100).toInt()
+                            if (progress != previousProgress) {
+                                onProgress(progress)
+                                previousProgress = progress
+                            }
                         }
                         if (size != release.size) throw IOException("Incomplete APK")
                     }
@@ -114,7 +123,13 @@ private suspend fun downloadUpdate(context: Context, release: AppRelease): File 
         }
     }
 
-internal class AppUpdateState {
+internal class AppUpdateState(private val context: Context) {
+    private val scope = MainScope()
+    private var downloadJob: Job? = null
+    private var downloaded by mutableStateOf<File?>(null)
+    var progress by mutableStateOf<Int?>(null)
+        private set
+    val readyToInstall get() = downloaded != null
     var status by mutableStateOf<String?>(null)
         private set
     var release by mutableStateOf<AppRelease?>(null)
@@ -124,13 +139,17 @@ internal class AppUpdateState {
     var startupPrompt by mutableStateOf(false)
         private set
 
-    suspend fun check(automatic: Boolean = false) {
-        if (checking || (automatic && release != null)) return
+    fun startCheck(automatic: Boolean = false) {
+        scope.launch { check(automatic) }
+    }
+
+    private suspend fun check(automatic: Boolean) {
+        if (checking || progress != null || (automatic && release != null)) return
         checking = true
-        release = null
         status = "Checking GitHub Releases…"
         try {
             val update = withContext(Dispatchers.IO) { latestUpdate() }
+            if (release != update) downloaded = null
             release = update
             status = if (update == null) "GLYMIT is up to date." else "GLYMIT ${update.version} is available."
             startupPrompt = automatic && update != null
@@ -143,6 +162,55 @@ internal class AppUpdateState {
         }
     }
 
+    fun download() {
+        val update = release ?: return
+        if (checking || progress != null || downloaded != null) return
+        progress = 0
+        status = null
+        downloadJob = scope.launch {
+            try {
+                downloaded = downloadUpdate(context, update) { progress = it }
+                status = "GLYMIT ${update.version} is ready to install."
+            } catch (error: CancellationException) {
+                status = "Download canceled."
+                throw error
+            } catch (_: Exception) {
+                status = "Could not download the update. Try again."
+            } finally {
+                progress = null
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+    }
+
+    fun install(activity: Context) {
+        val apk = downloaded ?: return
+        if (!apk.exists()) {
+            downloaded = null
+            status = "Download the update again to install it."
+            return
+        }
+        try {
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    "package:${activity.packageName}".toUri()))
+                status = "Allow GLYMIT to install apps, then return and tap Install update."
+                return
+            }
+            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", apk)
+            activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            })
+            status = "Confirm the update in Android’s installer."
+        } catch (_: Exception) {
+            status = "Could not open the installer. Try again."
+        }
+    }
+
     fun dismissPrompt() {
         startupPrompt = false
     }
@@ -151,72 +219,27 @@ internal class AppUpdateState {
 @Composable
 internal fun AppUpdates(updates: AppUpdateState) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    fun install(update: AppRelease) {
-        busy = true
-        status = "Downloading GLYMIT ${update.version}…"
-        scope.launch {
-            try {
-                val apk = downloadUpdate(context.applicationContext, update)
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
-                context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
-                status = "Confirm the update in Android’s installer."
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                status = "Couldn’t download or open the update. Try again."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val update = updates.release
-        if (update == null) {
-            busy = false
-            return@rememberLauncherForActivityResult
-        }
-        if (context.packageManager.canRequestPackageInstalls()) {
-            install(update)
-        } else {
-            status = "Allow GLYMIT to install apps to continue."
-            busy = false
-        }
-    }
-
+    val progress = updates.progress
+    val message = progress?.let { "Downloading update · $it%" } ?: updates.status
     ListItem(
         headlineContent = { Text("App version ${BuildConfig.VERSION_NAME}") },
-        supportingContent = (status ?: updates.status)?.let { message -> { Text(message) } },
+        supportingContent = message?.let { { Text(it) } },
         leadingContent = { SettingIcon(Icons.Default.Info) },
         colors = settingsRowColors()
     )
-    val ready = !busy && !updates.checking
+    val ready = progress == null && !updates.checking
     SettingsDivider()
     SettingsAction("Check for updates", Icons.Default.Refresh, enabled = ready) {
-        status = null
-        scope.launch { updates.check() }
+        updates.startCheck()
     }
-    updates.release?.let { update ->
+    if (updates.release != null) {
         SettingsDivider()
-        SettingsAction("Download and install", Icons.Default.KeyboardArrowDown, enabled = ready) {
-            if (context.packageManager.canRequestPackageInstalls()) {
-                install(update)
-            } else {
-                busy = true
-                try {
-                    permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()))
-                } catch (_: Exception) {
-                    status = "Couldn’t open Android’s install permission settings."
-                    busy = false
-                }
+        when {
+            progress != null -> SettingsAction("Cancel download", Icons.Default.Close, onClick = updates::cancelDownload)
+            updates.readyToInstall -> SettingsAction("Install update", Icons.Default.KeyboardArrowDown, enabled = ready) {
+                updates.install(context)
             }
+            else -> SettingsAction("Download update", Icons.Default.KeyboardArrowDown, enabled = ready, onClick = updates::download)
         }
     }
 }

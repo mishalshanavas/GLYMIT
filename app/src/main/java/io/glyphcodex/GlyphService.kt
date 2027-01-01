@@ -65,7 +65,7 @@ class GlyphService : Service(), SensorEventListener {
         }, RECEIVER_NOT_EXPORTED)
         registered = true
         if (!getSystemService(SensorManager::class.java).registerListener(this, strip.motion, 100_000)) {
-            app.model.enableMonitoring(false)
+            app.monitoringError = "Could not start the motion sensor"
             stopSelf()
             return START_NOT_STICKY
         }

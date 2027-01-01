@@ -6,6 +6,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -109,8 +112,14 @@ private fun AccountSettings(model: Dashboard) {
                 supportingContent = { Text(if (model.needsLogin(account)) "Sign in required" else "Saved") },
                 leadingContent = { SettingIcon(Icons.Default.Person) },
                 trailingContent = {
-                    TextButton(enabled = !model.busy, onClick = { model.switchAccount(account.id) }) {
-                        Text("Switch")
+                    Row {
+                        TextButton(enabled = !model.busy, onClick = {
+                            if (model.needsLogin(account) && !account.unavailable) model.connect(account.id)
+                            else model.switchAccount(account.id)
+                        }) { Text(if (model.needsLogin(account) && !account.unavailable) "Sign in" else "Switch") }
+                        IconButton(enabled = !model.busy, onClick = { signOutId = account.id }) {
+                            Icon(Icons.Default.Delete, "Remove ${account.label} from this phone")
+                        }
                     }
                 },
                 colors = settingsRowColors()
@@ -125,8 +134,16 @@ private fun AccountSettings(model: Dashboard) {
             },
             icon = Icons.Default.Add,
             enabled = !model.busy,
-            onClick = model::connect
+            onClick = { model.connect() }
         )
+        if (model.expired) {
+            SettingsAction("Add a different account", Icons.Default.Add, enabled = !model.busy) {
+                model.connect(null)
+            }
+        }
+        if (active?.unavailable == true) {
+            Caption("This saved session cannot be read. Sign in to add the account again, then remove the old entry.")
+        }
         if (model.error != null || !model.signedIn) {
             Text(
                 model.error ?: "Sign-in grants Codex access to fetch usage and renew your session.",
@@ -187,11 +204,13 @@ internal fun Login(model: Dashboard) {
                 style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(12.dp))
-            if (model.signedIn) {
-                Caption("Choose the ChatGPT account you want to add in your browser.")
+            model.loginAccountLabel?.let {
+                Caption("Choose $it in your browser to renew this account.")
                 Spacer(Modifier.height(12.dp))
             }
-            Caption("On OpenAI’s page, press and hold the first box and tap Paste.")
+            Caption("Paste the code on OpenAI’s page, approve access, then return to GLYMIT.")
+            Spacer(Modifier.height(12.dp))
+            Caption(model.loginStatus ?: "Waiting for approval · ${resetLabel(model.loginExpires, model.now, true).replace("Resets", "Code expires")}")
             Spacer(Modifier.height(24.dp))
             Surface(shape = PanelShape) {
                 Text(
@@ -226,27 +245,51 @@ private fun Preferences(model: Dashboard) {
     val options = model.options
     val strip = model.strip
     val context = LocalContext.current
-    val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var alertDelivery by remember { mutableStateOf(options.alertDelivery()) }
+    val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        alertDelivery = options.alertDelivery()
+    }
+    val activity = context as MainActivity
+    DisposableEffect(activity, options) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) alertDelivery = options.alertDelivery()
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
     val requestNotifications = {
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notices.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
     var brightnessOpen by rememberSaveable { mutableStateOf(false) }
+    var glyphWindowOpen by rememberSaveable { mutableStateOf(false) }
     var alertsOpen by rememberSaveable { mutableStateOf(false) }
     val alerts = listOf(Option.Early, Option.Late, Option.Reset)
 
     if (strip != null) {
         SettingsSection("Glyph") {
-            val status = if (model.enabled && !strip.ready) strip.status else null
-            SettingSwitch("Glyph monitoring", model.enabled, status, Icons.Default.Settings) { enabled ->
-                model.enableMonitoring(enabled)
-                if (enabled) requestNotifications()
+            val app = context.applicationContext as GlyphApp
+            val status = when {
+                !model.enabled -> "Off"
+                app.monitoringError != null -> app.monitoringError
+                !strip.ready -> strip.status
+                app.running -> "Running"
+                else -> "Starting…"
+            }
+            SettingSwitch("Glyph monitoring", model.enabled, status, Icons.Default.Settings, model::enableMonitoring)
+            if (app.monitoringError != null) {
+                SettingsAction("Retry Glyph monitoring", Icons.Default.Refresh) { app.syncMonitoring() }
             }
             SettingsDivider()
             SettingsAction("Brightness", Icons.Default.Star, model.brightness.name) { brightnessOpen = true }
             SettingsDivider()
             Preference(options, Option.Auto, "Show the window with the least quota left", Icons.Default.Refresh)
+            if (!options[Option.Auto]) {
+                SettingsAction("Glyph window", Icons.Default.Refresh, model.title(model.manualPage)) {
+                    glyphWindowOpen = true
+                }
+            }
             SettingsDivider()
             Preference(options, Option.Saver, "Limit flip detection after 30 seconds locked", Icons.Default.Lock)
             SettingsDivider()
@@ -258,7 +301,12 @@ private fun Preferences(model: Dashboard) {
         Preference(options, Option.Left, icon = Icons.Default.Check)
         SettingsDivider()
         val count = alerts.count { options[it] }
-        SettingsAction("Alerts", Icons.Default.Notifications, if (count == 0) "Off" else "$count enabled") { alertsOpen = true }
+        val summary = when {
+            count == 0 -> "Off"
+            !alertDelivery -> "Blocked by Android"
+            else -> "$count enabled"
+        }
+        SettingsAction("Alerts", Icons.Default.Notifications, summary) { alertsOpen = true }
     }
 
     if (brightnessOpen && strip != null) {
@@ -271,6 +319,31 @@ private fun Preferences(model: Dashboard) {
             onDismiss = { brightnessOpen = false }
         )
     }
+    if (glyphWindowOpen) {
+        AlertDialog(
+            onDismissRequest = { glyphWindowOpen = false },
+            title = { Text("Glyph window") },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    for (page in listOf(Page.Daily, Page.Weekly)) {
+                        val selected = page == model.manualPage
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton) {
+                                model.selectGlyphWindow(page)
+                                glyphWindowOpen = false
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RadioButton(selected, onClick = null)
+                            Text(if (page == Page.Daily && model.window(page) == null) "Short-term" else model.title(page))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { glyphWindowOpen = false }) { Text("Cancel") } }
+        )
+    }
     if (alertsOpen) {
         AlertDialog(
             onDismissRequest = { alertsOpen = false },
@@ -278,6 +351,13 @@ private fun Preferences(model: Dashboard) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     alerts.forEach { Preference(options, it, onEnable = requestNotifications) }
+                    Caption("Background checks run about every 15 minutes when Android allows them. Checks run more often while GLYMIT is open or monitoring.")
+                    if (!alertDelivery) {
+                        TextButton(onClick = {
+                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        }) { Text("Open Android notification settings") }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { alertsOpen = false }) { Text("Done") } }

@@ -99,7 +99,7 @@ internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState)
     val settings = model.page == Page.Accounts
     val closeSettings = {
         showUpdateSettings = false
-        model.select(model.manualPage)
+        model.select(model.allowancePage)
     }
     BackHandler(settings || model.code != null) {
         if (model.code != null) model.cancelLogin() else closeSettings()
@@ -135,7 +135,11 @@ internal fun Screen(model: Dashboard, flipped: Boolean, updates: AppUpdateState)
                     }
                     else -> {
                         Header(model) { model.select(Page.Accounts) }
-                        if (model.signedIn && !model.expired) {
+                        if (model.loadingAccounts) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (model.signedIn && !model.expired) {
                             Allowances(model)
                         } else {
                             Welcome(model)
@@ -171,15 +175,22 @@ private fun Header(model: Dashboard, navigate: () -> Unit) {
     }
     TopAppBar(
         title = {
-            Text(
-                "GLYMIT", Modifier.padding(start = 8.dp), fontSize = 16.sp,
-                letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold
-            )
+            val account = model.activeAccount
+            if (account != null) {
+                TextButton(onClick = navigate) {
+                    Text(account.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(
+                    "GLYMIT", Modifier.padding(start = 8.dp), fontSize = 16.sp,
+                    letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold
+                )
+            }
         },
         modifier = modifier,
         actions = {
             if (model.signedIn && !model.expired) {
-                if (model.busy) {
+                if (model.refreshing) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     }
@@ -213,7 +224,7 @@ private fun Welcome(model: Dashboard) {
                 model.expired -> "Sign in again"
                 else -> "Sign in with ChatGPT"
             },
-                enabled = !model.busy, onClick = model::connect)
+                enabled = !model.busy, onClick = { model.connect() })
             if (model.accounts.size > 1) {
                 TextButton(onClick = { model.select(Page.Accounts) }) { Text("Switch account") }
             }
@@ -227,10 +238,15 @@ private fun Welcome(model: Dashboard) {
 @Composable
 private fun ColumnScope.Allowances(model: Dashboard) {
     val pages = listOf(Page.Daily, Page.Weekly)
-    val pager = rememberPagerState(initialPage = pages.indexOf(model.manualPage)) { pages.size }
+    val target = model.allowancePage
+    val pager = rememberPagerState(initialPage = pages.indexOf(target)) { pages.size }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { model.select(pages[it]) }
+    LaunchedEffect(pager, target) {
+        val index = pages.indexOf(target)
+        if (pager.settledPage != index) pager.scrollToPage(index)
+        snapshotFlow { pager.settledPage }.collect { settled ->
+            if (model.allowancePage == target) model.select(pages[settled])
+        }
     }
     fun navigate(index: Int) {
         scope.launch {
@@ -280,6 +296,7 @@ private fun Usage(model: Dashboard, page: Page, showOther: () -> Unit) {
         ) {
             if (window == null || !model.fresh(window)) {
                 AllowancePlaceholder(model, page, other, showOther)
+                LastUpdated(model)
                 return@Column
             }
 
@@ -288,6 +305,7 @@ private fun Usage(model: Dashboard, page: Page, showOther: () -> Unit) {
             val limitReached = window.used >= 100.0
             val strip = model.strip
             val status = when {
+                model.quotaError != null -> model.quotaError
                 model.error != null -> model.error
                 strip == null -> null
                 !model.enabled -> "Glyph monitoring is off"
@@ -321,6 +339,7 @@ private fun Usage(model: Dashboard, page: Page, showOther: () -> Unit) {
             if (status != null) {
                 DetailLine(status, Modifier.padding(top = 8.dp))
             }
+            LastUpdated(model)
         }
     }
 }
@@ -346,27 +365,42 @@ private fun QuotaValue(amount: Double) {
 
 @Composable
 private fun AllowancePlaceholder(model: Dashboard, page: Page, other: Page, showOther: () -> Unit) {
-    val updating = model.busy
+    val updating = model.refreshing
+    val window = model.window(page)
+    val error = model.quotaError ?: model.error
+    val resetPassed = window?.reset?.let { it <= model.now } == true
     Text(
         when {
+            resetPassed -> "Waiting for renewed quota"
             updating -> "Checking quota…"
-            model.error != null -> "Usage unavailable"
-            else -> "No reading for ${model.title(page)}"
+            error != null -> "Usage unavailable"
+            window != null -> "Quota reading is out of date"
+            model.reading != null -> "${model.title(page)} allowance unavailable"
+            else -> "Waiting for first quota reading"
         },
         style = MaterialTheme.typography.headlineSmall
     )
+    if (updating && resetPassed) DetailLine("Checking for updated quota…")
     if (!updating) {
-        model.error?.let { DetailLine(it, Modifier.padding(top = 8.dp)) }
+        error?.let { DetailLine(it, Modifier.padding(top = 8.dp)) }
         if (model.fresh(model.window(other))) {
             TextButton(onClick = showOther, contentPadding = PaddingValues(end = 12.dp)) {
                 Text("View ${model.title(other)}")
             }
-        } else if (model.canRequest) {
+        }
+        if (model.canRequest) {
             TextButton(onClick = model::refresh, contentPadding = PaddingValues(end = 12.dp)) {
                 Text("Refresh")
             }
         }
     }
+}
+
+@Composable
+private fun LastUpdated(model: Dashboard) {
+    val fetched = model.reading?.fetched ?: return
+    val time = remember(fetched) { exactTime(fetched) }
+    DetailLine("Last updated $time", Modifier.padding(top = 8.dp))
 }
 
 @Composable
