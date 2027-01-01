@@ -3,16 +3,16 @@
     android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
     android:paddingEnd="4dp" android:orientation="vertical">
     <TextView android:id="@+id/quota_heading" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:textColor="@android:color/system_on_surface"
+        android:layout_height="wrap_content" android:textColor="@color/quota_text"
         android:textSize="13sp" android:textStyle="normal" />
     <TextView android:id="@+id/quota_value" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:textColor="@android:color/system_on_surface"
+        android:layout_height="wrap_content" android:textColor="@color/quota_text"
         android:textSize="20sp" android:textStyle="bold" />
     <ProgressBar android:id="@+id/quota_bar" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="6dp"
         android:layout_marginTop="3dp" android:layout_marginBottom="3dp"
-        android:progressTint="@android:color/system_primary" />
+        android:progressDrawable="@drawable/quota_widget_bar" />
     <TextView android:id="@+id/quota_detail" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:textColor="@android:color/system_on_surface"
+        android:layout_height="wrap_content" android:textColor="@color/quota_text"
         android:textSize="11sp" android:textStyle="normal" />
 </LinearLayout>
